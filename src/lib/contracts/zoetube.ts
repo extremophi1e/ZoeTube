@@ -108,8 +108,13 @@ export const aiVideoSearchPayloadSchema = z.object({
   query: z.string().trim().min(2).max(120)
 });
 
+export const youtubeChannelLookupPayloadSchema = z.object({
+  videoIds: z.array(z.string().min(3)).min(1).max(50)
+});
+
 export const selectPlaylistPayloadSchema = z.object({
-  playlistId: z.string().uuid()
+  playlistId: z.string().uuid(),
+  startIndex: z.number().int().nonnegative().optional()
 });
 
 export const navigatePlaybackPayloadSchema = z.object({

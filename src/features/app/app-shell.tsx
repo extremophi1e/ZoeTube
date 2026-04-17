@@ -12,6 +12,11 @@ import { SetupForm } from "@/features/auth/setup-form";
 export function AppShell() {
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const updateBootstrap = useCallback((nextBootstrap: BootstrapResponse | null) => {
+    startTransition(() => {
+      setBootstrap(nextBootstrap);
+    });
+  }, []);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -32,29 +37,29 @@ export function AppShell() {
   }, [loadBootstrap]);
 
   return (
-    <main className="min-h-screen overflow-hidden px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
+    <main className="min-h-screen overflow-x-hidden px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
       <div className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10" />
 
-      {!bootstrap ? (
-        <section className="mx-auto grid min-h-[70vh] max-w-3xl place-items-center">
-          <div className="panel text-center">
-            <p className="badge">Loading ZoeTube</p>
-            <h1 className="mt-5 font-display text-6xl text-[var(--color-ink)]">Preparing the playlist lane...</h1>
-            <p className="mt-4 text-base text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-              {error ?? "Connecting the dashboard and child-mode shell."}
-            </p>
-            {error ? (
-              <button className="button-primary mt-6" onClick={() => void loadBootstrap()} type="button">
-                Retry
-              </button>
-            ) : null}
-          </div>
-        </section>
-      ) : null}
+      <div className="mx-auto w-full max-w-5xl">
+        {!bootstrap ? (
+          <section className="mx-auto grid min-h-[70vh] max-w-3xl place-items-center">
+            <div className="panel text-center">
+              <h1 className="mt-5 font-display text-6xl text-[var(--color-ink)]">Loading ZoeTube</h1>
+              {error ? (
+                <button className="button-primary mt-6" onClick={() => void loadBootstrap()} type="button">
+                  Retry
+                </button>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
-      {bootstrap && !bootstrap.configured ? <SetupForm onSuccess={loadBootstrap} /> : null}
-      {bootstrap && bootstrap.configured && !bootstrap.authenticated ? <LoginForm onSuccess={loadBootstrap} /> : null}
-      {bootstrap && bootstrap.configured && bootstrap.authenticated ? <DashboardShell bootstrap={bootstrap} onRefresh={loadBootstrap} /> : null}
+        {bootstrap && !bootstrap.configured ? <SetupForm onSuccess={loadBootstrap} /> : null}
+        {bootstrap && bootstrap.configured && !bootstrap.authenticated ? <LoginForm onSuccess={loadBootstrap} /> : null}
+        {bootstrap && bootstrap.configured && bootstrap.authenticated ? (
+          <DashboardShell bootstrap={bootstrap} onBootstrapUpdate={updateBootstrap} onRefresh={loadBootstrap} />
+        ) : null}
+      </div>
     </main>
   );
 }

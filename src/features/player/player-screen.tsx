@@ -7,26 +7,76 @@ import { Home } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
 import type { BootstrapResponse } from "@/lib/contracts/zoetube";
+import {
+  clearOptimisticPlaybackRecord,
+  readOptimisticPlaybackRecord,
+  writeDashboardError
+} from "@/lib/optimistic-playback";
+import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
 import { PlaylistCarousel } from "@/features/player/playlist-carousel";
 import { YoutubePlayer } from "@/features/player/youtube-player";
 
+function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapResponse["playback"]>): BootstrapResponse {
+  return {
+    configured: true,
+    authenticated: true,
+    householdName: null,
+    parentName: null,
+    passcode: {
+      expiresAt: null,
+      unlocked: false
+    },
+    playback
+  };
+}
+
 export function PlayerScreen() {
   const router = useRouter();
-  const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
+  const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(() => {
+    const optimisticRecord = readOptimisticPlaybackRecord();
+    return optimisticRecord?.playback ? buildBootstrapFromOptimisticPlayback(optimisticRecord.playback) : null;
+  });
   const [error, setError] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [pendingExit, setPendingExit] = useState(false);
+  const [optimisticPlaybackPending, setOptimisticPlaybackPending] = useState(() => {
+    const optimisticRecord = readOptimisticPlaybackRecord();
+    return optimisticRecord?.status === "pending";
+  });
 
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await apiRequest<BootstrapResponse>("/api/bootstrap");
+      const optimisticRecord = readOptimisticPlaybackRecord();
+
+      if (!data.playback && optimisticRecord?.status === "pending" && optimisticRecord.playback) {
+        startTransition(() => {
+          setError(null);
+          setBootstrap(buildBootstrapFromOptimisticPlayback(optimisticRecord.playback));
+          setOptimisticPlaybackPending(true);
+        });
+        return;
+      }
+
+      clearOptimisticPlaybackRecord();
       startTransition(() => {
         setError(null);
+        setOptimisticPlaybackPending(false);
         setBootstrap(data);
       });
     } catch (loadError) {
+      const optimisticRecord = readOptimisticPlaybackRecord();
+      if (optimisticRecord?.status === "pending" && optimisticRecord.playback) {
+        startTransition(() => {
+          setError(null);
+          setBootstrap(buildBootstrapFromOptimisticPlayback(optimisticRecord.playback));
+          setOptimisticPlaybackPending(true);
+        });
+        return;
+      }
+
       startTransition(() => {
         setError(loadError instanceof Error ? loadError.message : "Unable to load player.");
       });
@@ -40,13 +90,86 @@ export function PlayerScreen() {
     });
   }, [loadBootstrap]);
 
-  async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
-    const data = await apiRequest<{ playback: BootstrapResponse["playback"] }>("/api/playback/navigate", {
-      method: "POST",
-      body: JSON.stringify({ direction, targetIndex })
-    });
+  useEffect(() => {
+    if (!optimisticPlaybackPending) {
+      return;
+    }
 
-    setBootstrap((current) => (current ? { ...current, playback: data.playback } : current));
+    const retryTimer = window.setTimeout(() => {
+      void loadBootstrap().catch(() => undefined);
+    }, 250);
+
+    return () => window.clearTimeout(retryTimer);
+  }, [loadBootstrap, optimisticPlaybackPending]);
+
+  useEffect(() => {
+    if (!optimisticPlaybackPending) {
+      return;
+    }
+
+    const failureWatcher = window.setInterval(() => {
+      const optimisticRecord = readOptimisticPlaybackRecord();
+
+      if (!optimisticRecord) {
+        setOptimisticPlaybackPending(false);
+        return;
+      }
+
+      if (optimisticRecord.status === "failed") {
+        clearOptimisticPlaybackRecord();
+        writeDashboardError(optimisticRecord.error ?? "Unable to start child mode.");
+        setOptimisticPlaybackPending(false);
+        router.replace("/");
+      }
+    }, 150);
+
+    return () => window.clearInterval(failureWatcher);
+  }, [optimisticPlaybackPending, router]);
+
+  async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
+    if (!bootstrap?.playback) {
+      return;
+    }
+
+    const previousPlayback = bootstrap.playback;
+    let nextIndex = previousPlayback.currentIndex;
+
+    if (direction === "next") {
+      nextIndex = wrapIndex(previousPlayback.currentIndex + 1, previousPlayback.videos.length);
+    } else if (direction === "previous") {
+      nextIndex = wrapIndex(previousPlayback.currentIndex - 1, previousPlayback.videos.length);
+    } else if (direction === "jump") {
+      if (targetIndex === undefined || targetIndex >= previousPlayback.videos.length) {
+        setError("Requested video index is out of range.");
+        return;
+      }
+
+      nextIndex = targetIndex;
+    }
+
+    const nextVideo = previousPlayback.videos[nextIndex];
+    const optimisticPlayback = {
+      ...previousPlayback,
+      currentIndex: nextIndex,
+      currentVideoId: nextVideo.id,
+      currentYoutubeVideoId: nextVideo.youtubeVideoId,
+      updatedAt: new Date().toISOString()
+    };
+
+    setError(null);
+    setBootstrap((current) => (current ? { ...current, playback: optimisticPlayback } : current));
+
+    try {
+      const data = await apiRequest<{ playback: BootstrapResponse["playback"] }>("/api/playback/navigate", {
+        method: "POST",
+        body: JSON.stringify({ direction, targetIndex })
+      });
+
+      setBootstrap((current) => (current ? { ...current, playback: data.playback } : current));
+    } catch (navigationError) {
+      setBootstrap((current) => (current ? { ...current, playback: previousPlayback } : current));
+      setError(navigationError instanceof Error ? navigationError.message : "Unable to change videos.");
+    }
   }
 
   async function exitChildMode() {
@@ -75,7 +198,7 @@ export function PlayerScreen() {
         <div className="panel max-w-xl bg-white/10 text-left">
           <p className="badge border-white/20 bg-white/10 text-white">Child mode unavailable</p>
           <h1 className="mt-4 font-display text-5xl text-white">No active playlist is ready to play.</h1>
-          <p className="mt-4 text-white/70">{error ?? "Go back to the dashboard, unlock controls, and start a playlist first."}</p>
+          <p className="mt-4 text-white/70">{error ?? "Go back to the dashboard and start a playlist first."}</p>
           <button className="button-primary mt-6" onClick={() => router.push("/")} type="button">
             <Home className="size-4" />
             Back to dashboard
@@ -102,7 +225,6 @@ export function PlayerScreen() {
           setPasscodeOpen(false);
           if (pendingExit) {
             setPendingExit(false);
-            await loadBootstrap();
             await exitChildMode();
           }
         }}
@@ -111,9 +233,9 @@ export function PlayerScreen() {
       <PlaylistCarousel
         currentIndex={playback.currentIndex}
         onClose={() => setQueueOpen(false)}
-        onSelect={async (index) => {
-          await navigatePlayback("jump", index);
+        onSelect={(index) => {
           setQueueOpen(false);
+          void navigatePlayback("jump", index);
         }}
         open={queueOpen}
         videos={playback.videos}
@@ -124,12 +246,8 @@ export function PlayerScreen() {
         currentIndex={playback.currentIndex}
         onEnded={() => navigatePlayback("next")}
         onExit={() => {
-          if (bootstrap.passcode.unlocked) {
-            void exitChildMode();
-          } else {
-            setPendingExit(true);
-            setPasscodeOpen(true);
-          }
+          setPendingExit(true);
+          setPasscodeOpen(true);
         }}
         onNext={() => navigatePlayback("next")}
         onOpenQueue={() => setQueueOpen(true)}

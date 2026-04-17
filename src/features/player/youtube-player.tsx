@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { ChevronUp, Pause, Play, SkipBack, SkipForward, Volume2, X } from "lucide-react";
 
 import { clamp, formatDuration } from "@/lib/utils";
+import { buildYoutubeEmbedUrl, loadYoutubeIframeApi } from "@/lib/youtube-iframe-api";
 
 type YoutubePlayerProps = {
   videoId: string;
@@ -17,33 +18,6 @@ type YoutubePlayerProps = {
   onExit: () => void;
 };
 
-let apiPromise: Promise<void> | null = null;
-
-function loadYoutubeApi() {
-  if (apiPromise) {
-    return apiPromise;
-  }
-
-  apiPromise = new Promise((resolve) => {
-    if (window.YT?.Player) {
-      resolve();
-      return;
-    }
-
-    const existing = document.querySelector<HTMLScriptElement>('script[src="https://www.youtube.com/iframe_api"]');
-    if (!existing) {
-      const script = document.createElement("script");
-      script.src = "https://www.youtube.com/iframe_api";
-      script.async = true;
-      document.head.append(script);
-    }
-
-    window.onYouTubeIframeAPIReady = () => resolve();
-  });
-
-  return apiPromise;
-}
-
 export function YoutubePlayer({
   videoId,
   title,
@@ -55,7 +29,7 @@ export function YoutubePlayer({
   onOpenQueue,
   onExit
 }: YoutubePlayerProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const playerRef = useRef<any>(null);
   const [isReady, setIsReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -68,6 +42,16 @@ export function YoutubePlayer({
   const isPlayingRef = useRef(true);
   const handleEnded = useEffectEvent(() => {
     void onEnded();
+  });
+  const iframeSrc = buildYoutubeEmbedUrl(videoId, {
+    autoplay: 1,
+    controls: 0,
+    disablekb: 1,
+    fs: 1,
+    iv_load_policy: 3,
+    modestbranding: 1,
+    playsinline: 1,
+    rel: 0
   });
 
   const clearHideControlsTimer = useCallback(() => {
@@ -101,20 +85,16 @@ export function YoutubePlayer({
   useEffect(() => {
     let cancelled = false;
 
-    void loadYoutubeApi().then(() => {
-      if (cancelled || !containerRef.current) {
+    void loadYoutubeIframeApi().then(() => {
+      if (cancelled || !iframeRef.current) {
         return;
       }
 
       const YouTube = window.YT!;
 
       if (!playerRef.current) {
-        playerRef.current = new YouTube.Player(containerRef.current, {
-          height: "100%",
-          videoId,
-          width: "100%",
+        playerRef.current = new YouTube.Player(iframeRef.current, {
           playerVars: {
-            autoplay: 1,
             controls: 0,
             disablekb: 1,
             enablejsapi: 1,
@@ -198,7 +178,15 @@ export function YoutubePlayer({
         className="absolute inset-0 bg-black"
       >
         <div className="h-full w-full bg-black">
-          <div className="h-full w-full" ref={containerRef} />
+          <iframe
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+            className="h-full w-full border-0"
+            ref={iframeRef}
+            referrerPolicy="strict-origin-when-cross-origin"
+            src={iframeSrc}
+            title={title}
+          />
         </div>
       </div>
 

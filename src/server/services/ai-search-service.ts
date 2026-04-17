@@ -1,7 +1,4 @@
-import OpenAI from "openai";
-import { zodResponseFormat } from "openai/helpers/zod";
 import { and, asc, desc, eq, gte } from "drizzle-orm";
-import { z } from "zod";
 
 import { aiSearchCandidateSchema } from "@/lib/contracts/zoetube";
 import type { AiSearchCandidate } from "@/lib/contracts/zoetube";
@@ -11,23 +8,8 @@ import { getDb } from "@/server/db/client";
 import { aiSearchCandidates, aiSearchRuns } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 
-const rankingSchema = z.object({
-  picks: z
-    .array(
-      z.object({
-        youtubeVideoId: z.string(),
-        score: z.number().min(0).max(1),
-        reason: z.string().min(1)
-      })
-    )
-    .min(1)
-    .max(10)
-});
-
 const YOUTUBE_SEARCH_RESULTS_LIMIT = 24;
-const OPENAI_RANKING_CANDIDATE_LIMIT = 20;
-const OPENAI_DESCRIPTION_MAX_LENGTH = 180;
-const AI_SEARCH_CACHE_WINDOW_DAYS = 7;
+const SEARCH_CACHE_WINDOW_DAYS = 7;
 
 type YouTubeSearchResponse = {
   items?: Array<{
@@ -59,22 +41,6 @@ type YouTubeVideosResponse = {
     };
   }>;
 };
-
-let openAiClient: OpenAI | null = null;
-
-function getOpenAiClient() {
-  if (!env.openAiApiKey) {
-    return null;
-  }
-
-  if (!openAiClient) {
-    openAiClient = new OpenAI({
-      apiKey: env.openAiApiKey
-    });
-  }
-
-  return openAiClient;
-}
 
 function parseIso8601Duration(duration: string | undefined) {
   if (!duration) {
@@ -125,7 +91,7 @@ function clampScore(value: number) {
 async function getCachedAiSearchResult(householdId: string, query: string) {
   const db = getDb();
   const normalizedQuery = normalizeAiSearchQuery(query);
-  const cacheCutoff = new Date(Date.now() - AI_SEARCH_CACHE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const cacheCutoff = new Date(Date.now() - SEARCH_CACHE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
   const [cachedRun] = await db
     .select({
@@ -173,7 +139,7 @@ async function getCachedAiSearchResult(householdId: string, query: string) {
     .map((candidate) => candidate.data);
 }
 
-export function buildFallbackRanking(query: string, candidates: AiSearchCandidate[], warning: string) {
+export function rankYoutubeCandidates(query: string, candidates: AiSearchCandidate[]) {
   const queryTokens = normalizeTokens(query);
 
   return candidates
@@ -188,43 +154,12 @@ export function buildFallbackRanking(query: string, candidates: AiSearchCandidat
         candidate.durationSeconds !== null && candidate.durationSeconds >= 60 && candidate.durationSeconds <= 900 ? 0.06 : 0;
 
       return {
-        youtubeVideoId: candidate.youtubeVideoId,
+        ...candidate,
         score: clampScore((youtubeOrderScore * 0.55) + (textMatch * 0.27) + kidsBoost + durationBoost),
-        reason: `${warning} Showing a fallback ranking based on YouTube relevance and child-friendly heuristics.`
+        reason: "Ranked from YouTube results using query relevance and child-friendly heuristics."
       };
     })
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 10);
-}
-
-async function rankCandidates(query: string, candidates: AiSearchCandidate[]) {
-  const client = getOpenAiClient();
-  if (!client) {
-    return {
-      picks: buildFallbackRanking(query, candidates, "OpenAI ranking is not configured."),
-      rankingSource: "youtube_fallback" as const,
-      warning: "OpenAI ranking is not configured. Showing a YouTube-based fallback ranking."
-    };
-  }
-
-  try {
-    return {
-      picks: await rankCandidatesWithOpenAi(query, candidates),
-      rankingSource: "openai" as const,
-      warning: null
-    };
-  } catch (error) {
-    const warning =
-      error instanceof Error && "code" in error && error.code === "insufficient_quota"
-        ? "OpenAI quota is currently exhausted."
-        : "OpenAI ranking is temporarily unavailable.";
-
-    return {
-      picks: buildFallbackRanking(query, candidates, warning),
-      rankingSource: "youtube_fallback" as const,
-      warning: `${warning} Showing a YouTube-based fallback ranking instead.`
-    };
-  }
+    .sort((left, right) => right.score - left.score);
 }
 
 async function fetchYoutubeCandidates(query: string) {
@@ -278,50 +213,6 @@ async function fetchYoutubeCandidates(query: string) {
     }));
 }
 
-async function rankCandidatesWithOpenAi(query: string, candidates: AiSearchCandidate[]) {
-  const client = getOpenAiClient();
-  if (!client) {
-    return candidates.slice(0, 10).map((candidate, index) => ({
-      youtubeVideoId: candidate.youtubeVideoId,
-      score: Number((1 - index * 0.05).toFixed(2)),
-      reason: "Picked from YouTube's embeddable top results because OpenAI ranking is not configured."
-    }));
-  }
-
-  const completion = await client.chat.completions.parse({
-    model: env.openAiModel,
-    messages: [
-      {
-        role: "system",
-        content:
-          "You rank YouTube videos for a parent-controlled kid playlist. Prioritize query relevance, educational value, calm tone, likely safety for kids, and broad usefulness. Return exactly up to 10 best candidates."
-      },
-      {
-        role: "user",
-        content: JSON.stringify({
-          query,
-          candidates: candidates.slice(0, OPENAI_RANKING_CANDIDATE_LIMIT).map((candidate) => ({
-            youtubeVideoId: candidate.youtubeVideoId,
-            title: candidate.title,
-            channelTitle: candidate.channelTitle,
-            description: candidate.description.slice(0, OPENAI_DESCRIPTION_MAX_LENGTH),
-            durationSeconds: candidate.durationSeconds,
-            madeForKids: candidate.madeForKids ?? false
-          }))
-        })
-      }
-    ],
-    response_format: zodResponseFormat(rankingSchema, "zoetube_candidate_ranking")
-  });
-
-  const parsed = completion.choices[0]?.message.parsed;
-  if (!parsed) {
-    throw new HttpError("OpenAI did not return a usable ranking.", 502);
-  }
-
-  return parsed.picks;
-}
-
 export async function searchAndRankVideos(householdId: string, query: string) {
   const cached = await getCachedAiSearchResult(householdId, query);
   if (cached) {
@@ -352,7 +243,7 @@ export async function searchAndRankVideos(householdId: string, query: string) {
         aiSearchCandidateSchema.safeParse({
           ...candidate,
           score: 0.5,
-          reason: "Candidate fetched from YouTube."
+          reason: "Fetched from YouTube."
         })
       )
       .filter((candidate) => candidate.success)
@@ -369,44 +260,29 @@ export async function searchAndRankVideos(householdId: string, query: string) {
 
       return {
         runId: run.id,
-        candidates: [] as AiSearchCandidate[]
+        candidates: [] as AiSearchCandidate[],
+        rankingSource: "youtube" as const,
+        warning: null
       };
     }
 
-    const rankingResult = await rankCandidates(query, parsedCandidates);
-    const rankedCandidates = rankingResult.picks
-      .map((pick) => {
-        const source = parsedCandidates.find((candidate) => candidate.youtubeVideoId === pick.youtubeVideoId);
-        if (!source) {
-          return null;
-        }
+    const rankedCandidates = rankYoutubeCandidates(query, parsedCandidates);
 
-        return {
-          ...source,
-          score: pick.score,
-          reason: pick.reason
-        };
-      })
-      .filter((candidate): candidate is AiSearchCandidate => candidate !== null)
-      .slice(0, 10);
-
-    if (rankedCandidates.length > 0) {
-      await db.insert(aiSearchCandidates).values(
-        rankedCandidates.map((candidate, index) => ({
-          aiSearchRunId: run.id,
-          youtubeVideoId: candidate.youtubeVideoId,
-          title: candidate.title,
-          channelTitle: candidate.channelTitle,
-          description: candidate.description,
-          thumbnailUrl: candidate.thumbnailUrl,
-          durationSeconds: candidate.durationSeconds,
-          modelScore: candidate.score,
-          reason: candidate.reason,
-          rankOrder: index,
-          madeForKids: candidate.madeForKids ?? false
-        }))
-      );
-    }
+    await db.insert(aiSearchCandidates).values(
+      rankedCandidates.map((candidate, index) => ({
+        aiSearchRunId: run.id,
+        youtubeVideoId: candidate.youtubeVideoId,
+        title: candidate.title,
+        channelTitle: candidate.channelTitle,
+        description: candidate.description,
+        thumbnailUrl: candidate.thumbnailUrl,
+        durationSeconds: candidate.durationSeconds,
+        modelScore: candidate.score,
+        reason: candidate.reason,
+        rankOrder: index,
+        madeForKids: candidate.madeForKids ?? false
+      }))
+    );
 
     await db
       .update(aiSearchRuns)
@@ -419,8 +295,8 @@ export async function searchAndRankVideos(householdId: string, query: string) {
     return {
       runId: run.id,
       candidates: rankedCandidates,
-      rankingSource: rankingResult.rankingSource,
-      warning: rankingResult.warning
+      rankingSource: "youtube" as const,
+      warning: null
     };
   } catch (error) {
     await db

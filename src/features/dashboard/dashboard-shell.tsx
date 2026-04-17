@@ -1,41 +1,110 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDown,
-  ArrowUp,
-  LoaderCircle,
-  Lock,
-  LogOut,
-  Play,
-  Plus,
-  Search,
-  ShieldCheck,
-  Trash2,
-  WandSparkles
-} from "lucide-react";
+import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Play, Plus, Search, Trash2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
-import type { AiSearchCandidate, BootstrapResponse, Playlist } from "@/lib/contracts/zoetube";
+import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo } from "@/lib/contracts/zoetube";
+import {
+  buildOptimisticPlaybackSession,
+  pickPlaybackStartIndex,
+  readDashboardError,
+  writeDashboardError,
+  writeFailedOptimisticPlayback,
+  writePendingOptimisticPlayback
+} from "@/lib/optimistic-playback";
 import { formatDuration } from "@/lib/utils";
-import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
+import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
 type DashboardShellProps = {
   bootstrap: BootstrapResponse;
+  onBootstrapUpdate: (nextBootstrap: BootstrapResponse | null) => void;
   onRefresh: () => void | Promise<void>;
 };
 
-type PendingProtectedAction = {
-  action: () => Promise<void>;
-  resolve: () => void;
-  reject: (error: Error) => void;
+type PreviewVideo = {
+  youtubeVideoId: string;
+  title: string;
 };
 
-export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
+const INVALID_YOUTUBE_SOURCE_ERROR = "Paste a valid YouTube video URL or 11-character video ID.";
+const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
+function reindexVideos(videos: PlaylistVideo[]) {
+  return videos.map((video, index) => ({
+    ...video,
+    sortOrder: index
+  }));
+}
+
+function reindexPlaylists(playlists: Playlist[]) {
+  return playlists.map((playlist, index) => ({
+    ...playlist,
+    sortOrder: index
+  }));
+}
+
+function extractYoutubeVideoId(source: string) {
+  const trimmed = source.trim();
+  if (YOUTUBE_VIDEO_ID_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+
+  const normalizedSource = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  let url: URL;
+  try {
+    url = new URL(normalizedSource);
+  } catch {
+    throw new Error(INVALID_YOUTUBE_SOURCE_ERROR);
+  }
+
+  const hostname = url.hostname.replace(/^www\./, "").toLowerCase();
+  if (hostname === "youtu.be") {
+    const candidate = url.pathname.split("/").filter(Boolean)[0];
+    if (!candidate || !YOUTUBE_VIDEO_ID_PATTERN.test(candidate)) {
+      throw new Error(INVALID_YOUTUBE_SOURCE_ERROR);
+    }
+    return candidate;
+  }
+
+  if (hostname.endsWith("youtube.com")) {
+    if (url.pathname === "/watch") {
+      const candidate = url.searchParams.get("v");
+      if (!candidate || !YOUTUBE_VIDEO_ID_PATTERN.test(candidate)) {
+        throw new Error(INVALID_YOUTUBE_SOURCE_ERROR);
+      }
+      return candidate;
+    }
+
+    const [, section, id] = url.pathname.split("/");
+    if ((section === "embed" || section === "live" || section === "shorts") && id && YOUTUBE_VIDEO_ID_PATTERN.test(id)) {
+      return id;
+    }
+  }
+
+  throw new Error(INVALID_YOUTUBE_SOURCE_ERROR);
+}
+
+function buildOptimisticPlaylistVideo(
+  video: Omit<PlaylistVideo, "id" | "sortOrder">,
+  sortOrder: number
+): PlaylistVideo {
+  return {
+    ...video,
+    id: crypto.randomUUID(),
+    sortOrder
+  };
+}
+
+export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: DashboardShellProps) {
   const router = useRouter();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
+  const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
+  const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(bootstrap.playback?.playlistId ?? null);
   const [renameDraft, setRenameDraft] = useState("");
   const [newPlaylistName, setNewPlaylistName] = useState("");
@@ -44,11 +113,12 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
   const [aiResults, setAiResults] = useState<AiSearchCandidate[]>([]);
   const [selectedAiIds, setSelectedAiIds] = useState<string[]>([]);
   const [aiWarning, setAiWarning] = useState<string | null>(null);
+  const [activePlayback, setActivePlayback] = useState(bootstrap.playback);
   const [error, setError] = useState<string | null>(null);
-  const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const pendingProtectedAction = useRef<PendingProtectedAction | null>(null);
+  const [draggedVideoIndex, setDraggedVideoIndex] = useState<number | null>(null);
+  const [dropTargetVideoIndex, setDropTargetVideoIndex] = useState<number | null>(null);
 
   const loadPlaylists = useCallback(async () => {
     const data = await apiRequest<{ playlists: Playlist[] }>("/api/playlists");
@@ -62,46 +132,102 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
     void loadPlaylists();
   }, [loadPlaylists]);
 
+  useEffect(() => {
+    setActivePlayback(bootstrap.playback);
+  }, [bootstrap.playback]);
+
+  useEffect(() => {
+    const pendingError = readDashboardError();
+    if (pendingError) {
+      setError(pendingError);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!lightboxVideo) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setLightboxVideo(null);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxVideo]);
+
   const selectedPlaylist = useMemo(
     () => playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? playlists[0] ?? null,
     [playlists, selectedPlaylistId]
   );
 
-  async function refreshAll() {
-    await Promise.all([loadPlaylists(), onRefresh()]);
-  }
+  const syncPlaylists = useCallback(
+    (nextPlaylists: Playlist[], preferredSelectedId?: string | null) => {
+      const resolvedSelectedId =
+        preferredSelectedId && nextPlaylists.some((playlist) => playlist.id === preferredSelectedId)
+          ? preferredSelectedId
+          : nextPlaylists.some((playlist) => playlist.id === selectedPlaylistId)
+            ? selectedPlaylistId
+            : nextPlaylists[0]?.id ?? null;
+
+      startTransition(() => {
+        setPlaylists(nextPlaylists);
+        setSelectedPlaylistId(resolvedSelectedId);
+      });
+
+      if (resolvedSelectedId && resolvedSelectedId !== selectedPlaylistId) {
+        const resolvedPlaylist = nextPlaylists.find((playlist) => playlist.id === resolvedSelectedId);
+        setRenameDraft(resolvedPlaylist?.name ?? "");
+      } else if (!resolvedSelectedId) {
+        setRenameDraft("");
+      }
+    },
+    [selectedPlaylistId]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const videoIds = Array.from(
+      new Set([
+        ...(selectedPlaylist?.videos.map((video) => video.youtubeVideoId) ?? []),
+        ...aiResults.map((candidate) => candidate.youtubeVideoId)
+      ])
+    );
+
+    if (videoIds.length === 0) {
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setChannelLinks({});
+        }
+      });
+    } else {
+      void apiRequest<{ channelLinks: Record<string, string> }>("/api/youtube/channels-by-video", {
+        method: "POST",
+        body: JSON.stringify({
+          videoIds
+        })
+      })
+        .then((response) => {
+          if (!cancelled) {
+            setChannelLinks(response.channelLinks);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setChannelLinks({});
+          }
+        });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [aiResults, selectedPlaylist]);
 
   async function withProtectedAction(action: () => Promise<void>) {
-    if (bootstrap.passcode.unlocked) {
-      await action();
-      return;
-    }
-
-    await new Promise<void>((resolve, reject) => {
-      pendingProtectedAction.current = {
-        action,
-        resolve,
-        reject
-      };
-      setPasscodeOpen(true);
-    });
-  }
-
-  async function handlePasscodeSuccess() {
-    setPasscodeOpen(false);
-    const pending = pendingProtectedAction.current;
-    pendingProtectedAction.current = null;
-
-    try {
-      await onRefresh();
-      if (pending) {
-        await pending.action();
-        pending.resolve();
-      }
-    } catch (actionError) {
-      const error = actionError instanceof Error ? actionError : new Error("Action failed.");
-      pending?.reject(error);
-    }
+    await action();
   }
 
   async function runAction(action: () => Promise<void>, actionKey: string | null = null) {
@@ -127,100 +253,615 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
       : selectedPlaylist.name
     : "";
 
+  async function createPlaylistAction() {
+    const trimmedName = newPlaylistName.trim();
+    if (!trimmedName) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const previousSelectedPlaylistId = selectedPlaylistId;
+    const previousName = newPlaylistName;
+    const optimisticPlaylist: Playlist = {
+      id: crypto.randomUUID(),
+      name: trimmedName,
+      sortOrder: playlists.length,
+      videoCount: 0,
+      videos: []
+    };
+    const optimisticPlaylists = reindexPlaylists([...playlists, optimisticPlaylist]);
+    const optimisticSelectedPlaylistId = previousSelectedPlaylistId ?? optimisticPlaylist.id;
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+      setNewPlaylistName("");
+      setSelectedPlaylistId(optimisticSelectedPlaylistId);
+    });
+
+    if (!previousSelectedPlaylistId) {
+      setRenameDraft(trimmedName);
+    }
+
+    setIsBusy(true);
+    setBusyAction("create-playlist");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>("/api/playlists", {
+          method: "POST",
+          body: JSON.stringify({ name: trimmedName })
+        });
+
+        syncPlaylists(response.playlists, previousSelectedPlaylistId ?? response.playlists.at(-1)?.id ?? null);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setSelectedPlaylistId(previousSelectedPlaylistId);
+        setNewPlaylistName(previousName);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+
+      if (!previousSelectedPlaylistId) {
+        setRenameDraft("");
+      }
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function addManualVideoAction() {
+    if (!selectedPlaylist) {
+      return;
+    }
+
+    const trimmedSource = manualVideoSource.trim();
+    if (trimmedSource.length < 3) {
+      return;
+    }
+
+    let youtubeVideoId: string;
+    try {
+      youtubeVideoId = extractYoutubeVideoId(trimmedSource);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : INVALID_YOUTUBE_SOURCE_ERROR);
+      return;
+    }
+
+    if (selectedPlaylist.videos.some((video) => video.youtubeVideoId === youtubeVideoId)) {
+      setError("That video is already approved in this playlist.");
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const previousSource = manualVideoSource;
+    const optimisticVideo = buildOptimisticPlaylistVideo(
+      {
+        youtubeVideoId,
+        title: "Loading video details...",
+        channelTitle: "Fetching channel...",
+        description: "",
+        thumbnailUrl: `https://i.ytimg.com/vi/${youtubeVideoId}/mqdefault.jpg`,
+        durationSeconds: null
+      },
+      selectedPlaylist.videos.length
+    );
+    const optimisticPlaylists = playlists.map((playlist) =>
+      playlist.id === selectedPlaylist.id
+        ? {
+            ...playlist,
+            videoCount: playlist.videoCount + 1,
+            videos: [...playlist.videos, optimisticVideo]
+          }
+        : playlist
+    );
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+      setManualVideoSource("");
+    });
+    setIsBusy(true);
+    setBusyAction("manual-add");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{
+          addedCount: number;
+          skippedCount: number;
+          playlists: Playlist[];
+        }>(`/api/playlists/${selectedPlaylist.id}/videos/manual`, {
+          method: "POST",
+          body: JSON.stringify({ source: trimmedSource })
+        });
+
+        if (response.skippedCount > 0) {
+          throw new Error("That video is already approved in this playlist.");
+        }
+
+        syncPlaylists(response.playlists, selectedPlaylist.id);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setManualVideoSource(previousSource);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function searchWithAiAction() {
+    await runAction(async () => {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{
+          runId: string;
+          candidates: AiSearchCandidate[];
+          warning?: string | null;
+        }>("/api/ai/video-search", {
+          method: "POST",
+          body: JSON.stringify({ query: aiQuery.trim() })
+        });
+        setAiResults(response.candidates);
+        setSelectedAiIds(response.candidates.map((candidate) => candidate.youtubeVideoId));
+        setAiWarning(response.warning ?? null);
+      });
+    }, "ai-search");
+  }
+
+  async function reorderPlaylistVideosAction(fromIndex: number, toIndex: number) {
+    if (!selectedPlaylist || fromIndex === toIndex) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const reorderedVideos = [...selectedPlaylist.videos];
+    const [movedVideo] = reorderedVideos.splice(fromIndex, 1);
+    reorderedVideos.splice(toIndex, 0, movedVideo);
+
+    const optimisticPlaylists = playlists.map((playlist) =>
+      playlist.id === selectedPlaylist.id
+        ? {
+            ...playlist,
+            videos: reorderedVideos.map((video, index) => ({
+              ...video,
+              sortOrder: index
+            }))
+          }
+        : playlist
+    );
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+    });
+    setIsBusy(true);
+    setBusyAction("reorder-video");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>(`/api/playlists/${selectedPlaylist.id}/videos/order`, {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds: reorderedVideos.map((video) => video.id) })
+        });
+
+        syncPlaylists(response.playlists, selectedPlaylist.id);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function deletePlaylistVideoAction(videoId: string) {
+    if (!selectedPlaylist) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const optimisticPlaylists = playlists.map((playlist) => {
+      if (playlist.id !== selectedPlaylist.id) {
+        return playlist;
+      }
+
+      const nextVideos = reindexVideos(playlist.videos.filter((video) => video.id !== videoId));
+      return {
+        ...playlist,
+        videoCount: nextVideos.length,
+        videos: nextVideos
+      };
+    });
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+    });
+    setIsBusy(true);
+    setBusyAction(`delete-video-${videoId}`);
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>(`/api/playlists/${selectedPlaylist.id}/videos/${videoId}`, {
+          method: "DELETE"
+        });
+
+        syncPlaylists(response.playlists, selectedPlaylist.id);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function reorderPlaylistsAction(fromIndex: number, toIndex: number) {
+    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= playlists.length || toIndex >= playlists.length) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const reorderedPlaylists = [...playlists];
+    const [movedPlaylist] = reorderedPlaylists.splice(fromIndex, 1);
+    reorderedPlaylists.splice(toIndex, 0, movedPlaylist);
+    const optimisticPlaylists = reindexPlaylists(reorderedPlaylists);
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+    });
+    setIsBusy(true);
+    setBusyAction("reorder-playlist");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>("/api/playlists", {
+          method: "PATCH",
+          body: JSON.stringify({ orderedIds: optimisticPlaylists.map((playlist) => playlist.id) })
+        });
+
+        syncPlaylists(response.playlists, selectedPlaylistId);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function renameSelectedPlaylistAction() {
+    if (!selectedPlaylist) {
+      return;
+    }
+
+    const trimmedName = renameValue.trim();
+    if (!trimmedName) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const previousRenameValue = renameValue;
+    const optimisticPlaylists = playlists.map((playlist) =>
+      playlist.id === selectedPlaylist.id
+        ? {
+            ...playlist,
+            name: trimmedName
+          }
+        : playlist
+    );
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+      setRenameDraft(trimmedName);
+    });
+    setIsBusy(true);
+    setBusyAction("rename-playlist");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>(`/api/playlists/${selectedPlaylist.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ name: trimmedName })
+        });
+
+        syncPlaylists(response.playlists, selectedPlaylist.id);
+        setRenameDraft(trimmedName);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setRenameDraft(previousRenameValue);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function deleteSelectedPlaylistAction() {
+    if (!selectedPlaylist) {
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const previousSelectedPlaylistId = selectedPlaylistId;
+    const previousRenameValue = renameValue;
+    const previousActivePlayback = activePlayback;
+    const nextPlaylists = reindexPlaylists(playlists.filter((playlist) => playlist.id !== selectedPlaylist.id));
+    const fallbackSelectedPlaylistId = nextPlaylists[selectedIndex]?.id ?? nextPlaylists[selectedIndex - 1]?.id ?? null;
+
+    startTransition(() => {
+      setError(null);
+      setDeletePlaylistOpen(false);
+      setPlaylists(nextPlaylists);
+      setSelectedPlaylistId(fallbackSelectedPlaylistId);
+    });
+    setRenameDraft(nextPlaylists.find((playlist) => playlist.id === fallbackSelectedPlaylistId)?.name ?? "");
+
+    if (previousActivePlayback?.playlistId === selectedPlaylist.id) {
+      setActivePlayback(null);
+    }
+
+    setIsBusy(true);
+    setBusyAction("delete-playlist");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{ playlists: Playlist[] }>(`/api/playlists/${selectedPlaylist.id}`, {
+          method: "DELETE"
+        });
+
+        syncPlaylists(response.playlists, fallbackSelectedPlaylistId);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setSelectedPlaylistId(previousSelectedPlaylistId);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+      setRenameDraft(previousRenameValue);
+      setActivePlayback(previousActivePlayback);
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  async function addSelectedVideosAction() {
+    if (!selectedPlaylist) {
+      return;
+    }
+
+    const selectedCandidates = aiResults.filter((candidate) => selectedAiIds.includes(candidate.youtubeVideoId));
+    const existingVideoIds = new Set(selectedPlaylist.videos.map((video) => video.youtubeVideoId));
+    const videosToAdd = selectedCandidates.filter((candidate) => !existingVideoIds.has(candidate.youtubeVideoId));
+
+    if (videosToAdd.length === 0) {
+      setError("Those videos are already approved in this playlist.");
+      return;
+    }
+
+    const previousPlaylists = playlists;
+    const previousAiResults = aiResults;
+    const previousSelectedAiIds = selectedAiIds;
+    const previousAiWarning = aiWarning;
+    const optimisticVideos = videosToAdd.map((candidate, index) =>
+      buildOptimisticPlaylistVideo(
+        {
+          youtubeVideoId: candidate.youtubeVideoId,
+          title: candidate.title,
+          channelTitle: candidate.channelTitle,
+          description: candidate.description,
+          thumbnailUrl: candidate.thumbnailUrl,
+          durationSeconds: candidate.durationSeconds
+        },
+        selectedPlaylist.videos.length + index
+      )
+    );
+    const optimisticPlaylists = playlists.map((playlist) =>
+      playlist.id === selectedPlaylist.id
+        ? {
+            ...playlist,
+            videoCount: playlist.videoCount + optimisticVideos.length,
+            videos: [...playlist.videos, ...optimisticVideos]
+          }
+        : playlist
+    );
+
+    startTransition(() => {
+      setError(null);
+      setPlaylists(optimisticPlaylists);
+      setAiResults([]);
+      setSelectedAiIds([]);
+      setAiWarning(null);
+    });
+    setIsBusy(true);
+    setBusyAction("add-videos");
+
+    try {
+      await withProtectedAction(async () => {
+        const response = await apiRequest<{
+          playlists: Playlist[];
+          result: {
+            addedCount: number;
+            skippedCount: number;
+          };
+        }>(`/api/playlists/${selectedPlaylist.id}/videos/bulk`, {
+          method: "POST",
+          body: JSON.stringify({
+            videos: videosToAdd.map((candidate) => ({
+              youtubeVideoId: candidate.youtubeVideoId,
+              title: candidate.title,
+              channelTitle: candidate.channelTitle,
+              description: candidate.description,
+              thumbnailUrl: candidate.thumbnailUrl,
+              durationSeconds: candidate.durationSeconds
+            }))
+          })
+        });
+
+        syncPlaylists(response.playlists, selectedPlaylist.id);
+      });
+    } catch (actionError) {
+      startTransition(() => {
+        setPlaylists(previousPlaylists);
+        setAiResults(previousAiResults);
+        setSelectedAiIds(previousSelectedAiIds);
+        setAiWarning(previousAiWarning);
+        setError(actionError instanceof Error ? actionError.message : "Action failed.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
+  function startPlaylistPlayback(playlist: Playlist) {
+    if (playlist.videos.length === 0) {
+      setError("Add at least one approved video before starting playback.");
+      return;
+    }
+
+    const startIndex = pickPlaybackStartIndex(playlist.videos.length);
+    const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex);
+
+    setError(null);
+    setActivePlayback(optimisticPlayback);
+    writePendingOptimisticPlayback(optimisticPlayback);
+    router.push("/player");
+
+    void apiRequest<{ playback: BootstrapResponse["playback"] }>("/api/playback/select-playlist", {
+      method: "POST",
+      body: JSON.stringify({
+        playlistId: playlist.id,
+        startIndex
+      })
+    }).catch((actionError) => {
+      const message = actionError instanceof Error ? actionError.message : "Unable to start child mode.";
+      writeFailedOptimisticPlayback(optimisticPlayback, message);
+      writeDashboardError(message);
+    });
+  }
+
+  function toggleAiSelection(videoId: string) {
+    setSelectedAiIds((current) =>
+      current.includes(videoId) ? current.filter((id) => id !== videoId) : [...current, videoId]
+    );
+  }
+
   return (
-    <section className="mx-auto grid max-w-7xl gap-6 px-4 pb-10 pt-5 md:px-6 xl:grid-cols-[1.15fr_0.85fr]">
-      <PasscodeDialog
-        open={passcodeOpen}
-        onClose={() => {
-          pendingProtectedAction.current?.resolve();
-          pendingProtectedAction.current = null;
-          setPasscodeOpen(false);
-        }}
-        onUnlocked={handlePasscodeSuccess}
-      />
+    <section className="grid w-full box-border gap-6 px-3 pb-10 pt-5 sm:px-4 md:px-6">
+      {lightboxVideo ? (
+        <YoutubePreviewLightbox
+          onClose={() => setLightboxVideo(null)}
+          title={lightboxVideo.title}
+          videoId={lightboxVideo.youtubeVideoId}
+        />
+      ) : null}
 
-      <div className="grid gap-6">
-        <div className="panel overflow-hidden">
-          <div className="absolute inset-y-0 right-0 w-1/2 rounded-full bg-[radial-gradient(circle_at_center,rgba(26,163,145,0.18),transparent_70%)]" />
-          <div className="relative flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <p className="badge">Parent dashboard</p>
-              <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
-                {bootstrap.householdName ?? "ZoeTube"} keeps browsing inside the playlist you chose.
-              </h1>
-              <p className="mt-4 max-w-2xl text-base text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-                Logged in as {bootstrap.parentName}. Choose a playlist for child mode, manage approved videos, and use AI to
-                find the next safe batch faster.
-              </p>
-            </div>
+      {deletePlaylistOpen && selectedPlaylist ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setDeletePlaylistOpen(false)}
+        >
+          <div
+            className="panel w-full max-w-md"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Delete &quot;{selectedPlaylist.name}&quot;?</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              This removes the playlist and all approved videos inside it. This cannot be undone.
+            </p>
 
-            <div className="flex flex-wrap gap-3">
-              <button
-                className={bootstrap.passcode.unlocked ? "button-primary" : "button-secondary"}
-                onClick={() =>
-                  runAction(async () => {
-                    if (bootstrap.passcode.unlocked) {
-                      await apiRequest("/api/passcode/lock", { method: "POST" });
-                    } else {
-                      await withProtectedAction(async () => undefined);
-                    }
-                    await onRefresh();
-                  })
-                }
-                type="button"
-              >
-                {bootstrap.passcode.unlocked ? <ShieldCheck className="size-4" /> : <Lock className="size-4" />}
-                {bootstrap.passcode.unlocked ? "Lock controls" : "Unlock controls"}
-              </button>
+            <div className="mt-6 flex flex-wrap gap-3">
               <button
                 className="button-secondary"
-                onClick={() =>
-                  runAction(async () => {
+                onClick={() => setDeletePlaylistOpen(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="button-secondary text-red-700"
+                onClick={() => {
+                  setDeletePlaylistOpen(false);
+                  void deleteSelectedPlaylistAction();
+                }}
+                type="button"
+              >
+                <Trash2 className="size-4" />
+                Delete playlist
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid min-w-0 gap-6">
+        <div className="panel">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="badge">Playlist selection</p>
+              </div>
+
+              <button
+                className="button-secondary px-4 py-2.5 text-sm"
+                onClick={async () => {
+                  const previousBootstrap = bootstrap;
+                  onBootstrapUpdate({
+                    ...bootstrap,
+                    authenticated: false,
+                    playback: null
+                  });
+                  setError(null);
+                  setIsBusy(true);
+                  setBusyAction("logout");
+
+                  try {
                     await apiRequest("/api/auth/logout", { method: "POST" });
                     await onRefresh();
-                  })
-                }
+                  } catch (actionError) {
+                    onBootstrapUpdate(previousBootstrap);
+                    setError(actionError instanceof Error ? actionError.message : "Action failed.");
+                  } finally {
+                    setIsBusy(false);
+                    setBusyAction(null);
+                  }
+                }}
                 type="button"
               >
                 <LogOut className="size-4" />
                 Log out
               </button>
             </div>
-          </div>
 
-          <div className="relative mt-6 grid gap-3 md:grid-cols-3">
-            <div className="rounded-[2rem] border border-white/60 bg-white/70 p-4">
-              <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Controls</p>
-              <p className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
-                {bootstrap.passcode.unlocked ? "Unlocked" : "Passcode protected"}
-              </p>
+            <div className="flex w-full flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              {activePlayback ? (
+                <button className="button-primary" onClick={() => router.push("/player")} type="button">
+                  <Play className="size-4" />
+                  Continue active playback
+                </button>
+              ) : null}
             </div>
-            <div className="rounded-[2rem] border border-white/60 bg-white/70 p-4">
-              <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-teal-deep)]">Playlists</p>
-              <p className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">{playlists.length}</p>
-            </div>
-            <div className="rounded-[2rem] border border-white/60 bg-white/70 p-4">
-              <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-ink)]">Child mode</p>
-              <p className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
-                {bootstrap.playback ? bootstrap.playback.playlistName : "Idle"}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="panel">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="badge">Playlist selection</p>
-              <h2 className="mt-3 font-display text-4xl text-[var(--color-ink)]">Choose what child mode can see.</h2>
-            </div>
-
-            {bootstrap.playback ? (
-              <button className="button-primary" onClick={() => router.push("/player")} type="button">
-                <Play className="size-4" />
-                Continue active playback
-              </button>
-            ) : null}
           </div>
 
           <div className="mt-6 grid gap-4 md:grid-cols-2">
@@ -232,7 +873,7 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
 
             {playlists.map((playlist) => {
               const isSelected = selectedPlaylist?.id === playlist.id;
-              const isActive = bootstrap.playback?.playlistId === playlist.id;
+              const isActive = activePlayback?.playlistId === playlist.id;
 
               return (
                 <article
@@ -242,37 +883,25 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
                       : "border-white/70 bg-white/70 hover:-translate-y-0.5 hover:shadow-lg"
                   }`}
                   key={playlist.id}
+                  onClick={() => {
+                    setSelectedPlaylistId(playlist.id);
+                    setRenameDraft(playlist.name);
+                  }}
                 >
-                  <div className="flex items-start justify-between gap-4">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">{isActive ? "Active now" : "Playlist"}</p>
-                      <h3 className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">{playlist.name}</h3>
+                      <h3 className="mt-2 break-words text-2xl font-semibold text-[var(--color-ink)]">{playlist.name}</h3>
                       <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-                        {playlist.videoCount} approved videos
+                        {playlist.videoCount} videos
                       </p>
                     </div>
-                    <div className="grid gap-2">
-                      <button
-                        className="button-secondary"
-                        onClick={() => {
-                          setSelectedPlaylistId(playlist.id);
-                          setRenameDraft(playlist.name);
-                        }}
-                        type="button"
-                      >
-                        Open
-                      </button>
+                    <div className="grid gap-2 sm:self-start">
                       <button
                         className="button-secondary text-sm"
-                        onClick={() => {
-                          void runAction(async () => {
-                            await apiRequest("/api/playback/select-playlist", {
-                              method: "POST",
-                              body: JSON.stringify({ playlistId: playlist.id })
-                            });
-                            await onRefresh();
-                            router.push("/player");
-                          });
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          startPlaylistPlayback(playlist);
                         }}
                         type="button"
                       >
@@ -286,9 +915,15 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
             })}
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
             <input
-              className="field min-w-[220px] flex-1"
+              className="field min-w-0 flex-1"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !isBusy && newPlaylistName.trim().length > 0) {
+                  event.preventDefault();
+                  void createPlaylistAction();
+                }
+              }}
               placeholder="New playlist name"
               value={newPlaylistName}
               onChange={(event) => setNewPlaylistName(event.target.value)}
@@ -296,18 +931,7 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
             <button
               className="button-primary"
               disabled={isBusy || newPlaylistName.trim().length === 0}
-              onClick={() =>
-                runAction(async () => {
-                  await withProtectedAction(async () => {
-                    await apiRequest("/api/playlists", {
-                      method: "POST",
-                      body: JSON.stringify({ name: newPlaylistName.trim() })
-                    });
-                    setNewPlaylistName("");
-                    await refreshAll();
-                  });
-                })
-              }
+              onClick={() => void createPlaylistAction()}
               type="button"
             >
               <Plus className="size-4" />
@@ -317,53 +941,26 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
         </div>
       </div>
 
-      <aside className="grid gap-6">
-        <div className="panel">
-          <div className="flex items-center justify-between gap-3">
+      <aside className="grid min-w-0 gap-6">
+        <div className="panel min-w-0">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="badge">Playlist editor</p>
-              <h2 className="mt-3 font-display text-4xl text-[var(--color-ink)]">
-                {selectedPlaylist ? selectedPlaylist.name : "Select a playlist"}
-              </h2>
             </div>
             {selectedPlaylist ? (
-              <div className="flex gap-2">
+              <div className="flex w-full gap-2 sm:w-auto">
                 <button
-                  className="button-secondary"
+                  className="button-secondary flex-1 sm:flex-none"
                   disabled={selectedIndex <= 0}
-                  onClick={() =>
-                    runAction(async () => {
-                      await withProtectedAction(async () => {
-                        const orderedIds = [...playlistIds];
-                        [orderedIds[selectedIndex - 1], orderedIds[selectedIndex]] = [orderedIds[selectedIndex], orderedIds[selectedIndex - 1]];
-                        await apiRequest("/api/playlists", {
-                          method: "PATCH",
-                          body: JSON.stringify({ orderedIds })
-                        });
-                        await refreshAll();
-                      });
-                    })
-                  }
+                  onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex - 1)}
                   type="button"
                 >
                   <ArrowUp className="size-4" />
                 </button>
                 <button
-                  className="button-secondary"
+                  className="button-secondary flex-1 sm:flex-none"
                   disabled={selectedIndex === -1 || selectedIndex >= playlistIds.length - 1}
-                  onClick={() =>
-                    runAction(async () => {
-                      await withProtectedAction(async () => {
-                        const orderedIds = [...playlistIds];
-                        [orderedIds[selectedIndex], orderedIds[selectedIndex + 1]] = [orderedIds[selectedIndex + 1], orderedIds[selectedIndex]];
-                        await apiRequest("/api/playlists", {
-                          method: "PATCH",
-                          body: JSON.stringify({ orderedIds })
-                        });
-                        await refreshAll();
-                      });
-                    })
-                  }
+                  onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex + 1)}
                   type="button"
                 >
                   <ArrowDown className="size-4" />
@@ -374,146 +971,62 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
 
           {selectedPlaylist ? (
             <>
-              <div className="mt-5 flex flex-wrap items-center gap-3">
+              <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <input
-                  className="field min-w-[220px] flex-1"
+                  className="field min-w-0 flex-1"
                   value={renameValue}
                   onChange={(event) => setRenameDraft(event.target.value)}
                 />
-                <button
-                  className="button-secondary"
-                  disabled={isBusy || renameValue.trim().length === 0}
-                  onClick={() =>
-                    runAction(async () => {
-                      await withProtectedAction(async () => {
-                        await apiRequest(`/api/playlists/${selectedPlaylist.id}`, {
-                          method: "PATCH",
-                          body: JSON.stringify({ name: renameValue.trim() })
-                        });
-                        await refreshAll();
-                      });
-                    })
-                  }
-                  type="button"
-                >
-                  Rename
-                </button>
-                <button
-                  className="button-secondary text-red-700"
-                  onClick={() =>
-                    runAction(async () => {
-                      await withProtectedAction(async () => {
-                        await apiRequest(`/api/playlists/${selectedPlaylist.id}`, {
-                          method: "DELETE"
-                        });
-                        setSelectedPlaylistId(null);
-                        await refreshAll();
-                      });
-                    })
-                  }
-                  type="button"
-                >
-                  <Trash2 className="size-4" />
-                  Delete
-                </button>
-              </div>
-
-              <div className="mt-6 grid gap-3">
-                {selectedPlaylist.videos.length === 0 ? (
-                  <div className="rounded-[2rem] border border-dashed border-[var(--color-teal)]/30 bg-white/60 p-5 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-                    No approved videos yet. Paste a YouTube link below or use AI search to build the playlist.
-                  </div>
-                ) : null}
-
-                {selectedPlaylist.videos.map((video, index) => (
-                  <article className="rounded-[2rem] border border-white/70 bg-white/70 p-4" key={video.id}>
-                    <div className="flex gap-4">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img alt="" className="h-20 w-32 rounded-2xl object-cover" src={video.thumbnailUrl} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <h3 className="truncate text-lg font-semibold text-[var(--color-ink)]">{video.title}</h3>
-                            <p className="truncate text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">{video.channelTitle}</p>
-                          </div>
-                          <span className="badge">{formatDuration(video.durationSeconds)}</span>
-                        </div>
-
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            className="button-secondary"
-                            disabled={index === 0}
-                            onClick={() =>
-                              runAction(async () => {
-                                await withProtectedAction(async () => {
-                                  const orderedIds = [...selectedPlaylist.videos.map((item) => item.id)];
-                                  [orderedIds[index - 1], orderedIds[index]] = [orderedIds[index], orderedIds[index - 1]];
-                                  await apiRequest(`/api/playlists/${selectedPlaylist.id}/videos/order`, {
-                                    method: "PATCH",
-                                    body: JSON.stringify({ orderedIds })
-                                  });
-                                  await refreshAll();
-                                });
-                              })
-                            }
-                            type="button"
-                          >
-                            <ArrowUp className="size-4" />
-                          </button>
-                          <button
-                            className="button-secondary"
-                            disabled={index === selectedPlaylist.videos.length - 1}
-                            onClick={() =>
-                              runAction(async () => {
-                                await withProtectedAction(async () => {
-                                  const orderedIds = [...selectedPlaylist.videos.map((item) => item.id)];
-                                  [orderedIds[index], orderedIds[index + 1]] = [orderedIds[index + 1], orderedIds[index]];
-                                  await apiRequest(`/api/playlists/${selectedPlaylist.id}/videos/order`, {
-                                    method: "PATCH",
-                                    body: JSON.stringify({ orderedIds })
-                                  });
-                                  await refreshAll();
-                                });
-                              })
-                            }
-                            type="button"
-                          >
-                            <ArrowDown className="size-4" />
-                          </button>
-                          <button
-                            className="button-secondary text-red-700"
-                            onClick={() =>
-                              runAction(async () => {
-                                await withProtectedAction(async () => {
-                                  await apiRequest(`/api/playlists/${selectedPlaylist.id}/videos/${video.id}`, {
-                                    method: "DELETE"
-                                  });
-                                  await refreshAll();
-                                });
-                              })
-                            }
-                            type="button"
-                          >
-                            <Trash2 className="size-4" />
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                ))}
+                <div className="grid w-full grid-cols-2 gap-3 sm:hidden">
+                  <button
+                    className="button-secondary w-full"
+                    disabled={isBusy || renameValue.trim().length === 0}
+                    onClick={() => void renameSelectedPlaylistAction()}
+                    type="button"
+                  >
+                    Rename
+                  </button>
+                  <button
+                    className="button-secondary w-full text-red-700"
+                    onClick={() => setDeletePlaylistOpen(true)}
+                    type="button"
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </button>
+                </div>
+                <div className="hidden sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+                  <button
+                    className="button-secondary"
+                    disabled={isBusy || renameValue.trim().length === 0}
+                    onClick={() => void renameSelectedPlaylistAction()}
+                    type="button"
+                  >
+                    Rename
+                  </button>
+                  <button
+                    className="button-secondary text-red-700"
+                    onClick={() => setDeletePlaylistOpen(true)}
+                    type="button"
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </button>
+                </div>
               </div>
 
               <div className="mt-6 rounded-[2rem] border border-white/70 bg-white/70 p-5">
-                <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Manual add</p>
-                <h3 className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">Paste one YouTube link and approve it.</h3>
-                <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-                  Drop in a normal YouTube URL, short link, shorts link, embed link, or raw 11-character video ID.
-                </p>
+                <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Manual video add</p>
 
                 <div className="mt-4 flex flex-col gap-3 sm:flex-row">
                   <input
                     className="field flex-1"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !isBusy && manualVideoSource.trim().length >= 3) {
+                        event.preventDefault();
+                        void addManualVideoAction();
+                      }
+                    }}
                     placeholder="https://www.youtube.com/watch?v=..."
                     value={manualVideoSource}
                     onChange={(event) => setManualVideoSource(event.target.value)}
@@ -521,27 +1034,7 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
                   <button
                     className="button-primary"
                     disabled={isBusy || manualVideoSource.trim().length < 3}
-                    onClick={() =>
-                      runAction(async () => {
-                        await withProtectedAction(async () => {
-                          const response = await apiRequest<{
-                            addedCount: number;
-                            skippedCount: number;
-                          }>(`/api/playlists/${selectedPlaylist.id}/videos/manual`, {
-                            method: "POST",
-                            body: JSON.stringify({ source: manualVideoSource.trim() })
-                          });
-
-                          if (response.skippedCount > 0) {
-                            setError("That video is already approved in this playlist.");
-                            return;
-                          }
-
-                          setManualVideoSource("");
-                          await refreshAll();
-                        });
-                      })
-                    }
+                    onClick={() => void addManualVideoAction()}
                     type="button"
                   >
                     <Plus className="size-4" />
@@ -549,164 +1042,267 @@ export function DashboardShell({ bootstrap, onRefresh }: DashboardShellProps) {
                   </button>
                 </div>
               </div>
+
+              <div className="mt-6 rounded-[2rem] border border-white/70 bg-white/70 p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Video search</p>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+                  <input
+                    className="field flex-1"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !isBusy && selectedPlaylist && aiQuery.trim().length >= 2) {
+                        event.preventDefault();
+                        void searchWithAiAction();
+                      }
+                    }}
+                    placeholder="Try: calm dinosaur science videos for preschool"
+                    value={aiQuery}
+                    onChange={(event) => setAiQuery(event.target.value)}
+                  />
+                  <button
+                    className="button-primary"
+                    disabled={!selectedPlaylist || aiQuery.trim().length < 2 || isBusy}
+                    onClick={() => void searchWithAiAction()}
+                    type="button"
+                  >
+                    {busyAction === "ai-search" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
+                    {busyAction === "ai-search" ? "Searching..." : "Search"}
+                  </button>
+                </div>
+
+                <div className="mt-5 grid gap-3">
+                  {aiResults.map((candidate, index) => {
+                    const checked = selectedAiIds.includes(candidate.youtubeVideoId);
+                    return (
+                      <article
+                        className={`block cursor-pointer overflow-hidden rounded-[2rem] border p-4 transition hover:border-[var(--color-teal)] hover:ring-2 hover:ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)] sm:p-5 lg:rounded-[1.75rem] ${
+                          checked ? "border-[var(--color-teal)] bg-[color:color-mix(in_oklab,var(--color-teal)_12%,white)] ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)]" : "border-white/70 bg-white/70"
+                        }`}
+                        key={candidate.youtubeVideoId}
+                        onClick={() => toggleAiSelection(candidate.youtubeVideoId)}
+                      >
+                        <div className="lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-4">
+                          <button
+                            aria-label={`Preview ${candidate.title}`}
+                            className="group block w-full cursor-pointer overflow-hidden rounded-[1.6rem] bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] lg:w-auto lg:rounded-2xl"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setLightboxVideo({
+                                youtubeVideoId: candidate.youtubeVideoId,
+                                title: candidate.title
+                              });
+                            }}
+                            type="button"
+                          >
+                            <div className="aspect-video w-full overflow-hidden bg-[var(--color-ink)]/8 lg:h-20 lg:w-32 lg:aspect-auto">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                alt=""
+                                className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
+                                src={candidate.thumbnailUrl}
+                              />
+                            </div>
+                          </button>
+
+                          <div className="mt-4 min-w-0 sm:mt-5 lg:mt-0 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3">
+                            <div className="flex min-w-0 items-start justify-between gap-3">
+                              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-ink-soft)]">
+                                <span className="text-[var(--color-sun-deep)]">Video {index + 1}</span>
+                                <span>{formatDuration(candidate.durationSeconds)}</span>
+                              </div>
+                              <div className="ml-auto flex shrink-0 items-start justify-end">
+                                <input
+                                  checked={checked}
+                                  className="size-5 shrink-0 accent-[var(--color-teal-deep)]"
+                                  onChange={() => toggleAiSelection(candidate.youtubeVideoId)}
+                                  onClick={(event) => event.stopPropagation()}
+                                  type="checkbox"
+                                />
+                              </div>
+                            </div>
+
+                          <div className="mt-2 min-w-0 lg:mt-1 lg:col-start-1">
+                              <h3 className="break-words text-xl font-semibold text-[var(--color-ink)] lg:text-lg">{candidate.title}</h3>
+                              {channelLinks[candidate.youtubeVideoId] ? (
+                                <a
+                                  className="mt-2 inline-block max-w-full break-words text-sm font-medium text-sky-700 underline decoration-sky-500/70 underline-offset-2 transition hover:text-sky-800 hover:decoration-sky-700 lg:mt-1"
+                                  href={channelLinks[candidate.youtubeVideoId]}
+                                  onClick={(event) => event.stopPropagation()}
+                                  rel="noreferrer"
+                                  target="_blank"
+                                >
+                                  {candidate.channelTitle}
+                                </a>
+                              ) : (
+                                <p className="mt-2 break-words text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)] lg:mt-1">
+                                  {candidate.channelTitle}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {aiResults.length > 0 ? (
+                  <div className="mt-5 flex gap-3">
+                    <button
+                      className="button-primary flex-1 sm:flex-none"
+                      disabled={!selectedPlaylist || selectedAiIds.length === 0 || isBusy}
+                      onClick={() => void addSelectedVideosAction()}
+                      type="button"
+                    >
+                      <Plus className="size-4" />
+                      Add videos
+                    </button>
+                    <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      onClick={() => {
+                        setAiResults([]);
+                        setSelectedAiIds([]);
+                        setAiWarning(null);
+                      }}
+                      type="button"
+                    >
+                      Clear results
+                    </button>
+                  </div>
+                ) : null}
+
+                {error ? <div className="mt-5 rounded-3xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+              </div>
+
+              <div className="mt-8 flex items-center gap-4">
+                <div className="h-px flex-1 bg-[color:color-mix(in_oklab,var(--color-ink)_12%,white)]" />
+                <span className="text-xs font-semibold uppercase tracking-[0.28em] text-[var(--color-ink-soft)]">
+                  Current playlist videos ({selectedPlaylist.videos.length})
+                </span>
+                <div className="h-px flex-1 bg-[color:color-mix(in_oklab,var(--color-ink)_12%,white)]" />
+              </div>
+
+              <div className="mt-6 grid gap-3">
+                {selectedPlaylist.videos.length === 0 ? (
+                  <div className="rounded-[2rem] border border-dashed border-[var(--color-teal)]/30 bg-white/60 p-5 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+                    No approved videos yet. Paste a YouTube link above or use video search to build the playlist.
+                  </div>
+                ) : null}
+
+                {selectedPlaylist.videos.map((video, index) => (
+                  (() => {
+                    const isDeletingVideo = busyAction === `delete-video-${video.id}`;
+
+                    return (
+                  <article
+                    className={`cursor-grab overflow-hidden rounded-[2rem] border bg-white/70 p-4 transition active:cursor-grabbing hover:border-[var(--color-teal)] hover:ring-2 hover:ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)] sm:p-5 lg:rounded-[1.75rem] ${
+                      dropTargetVideoIndex === index
+                        ? "border-[var(--color-teal-deep)] ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_35%,white)]"
+                        : "border-white/70"
+                    }`}
+                    draggable
+                    key={video.id}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      if (draggedVideoIndex !== null && draggedVideoIndex !== index) {
+                        setDropTargetVideoIndex(index);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      if (draggedVideoIndex !== null && draggedVideoIndex !== index) {
+                        void reorderPlaylistVideosAction(draggedVideoIndex, index);
+                      }
+                      setDraggedVideoIndex(null);
+                      setDropTargetVideoIndex(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedVideoIndex(null);
+                      setDropTargetVideoIndex(null);
+                    }}
+                    onDragStart={() => {
+                      setDraggedVideoIndex(index);
+                      setDropTargetVideoIndex(index);
+                    }}
+                  >
+                    <div className="lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start lg:gap-4">
+                      <button
+                        aria-label={`Preview ${video.title}`}
+                        className="group block w-full cursor-pointer overflow-hidden rounded-[1.6rem] bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] lg:w-auto lg:rounded-2xl"
+                        onClick={() => setLightboxVideo(video)}
+                        type="button"
+                      >
+                        <div className="aspect-video w-full overflow-hidden bg-[var(--color-ink)]/8 lg:h-20 lg:w-32 lg:aspect-auto">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            alt=""
+                            className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
+                            src={video.thumbnailUrl}
+                          />
+                        </div>
+                      </button>
+
+                      <div className="mt-4 min-w-0 sm:mt-5 lg:mt-0 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-3">
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 lg:justify-start">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-ink-soft)]">
+                            <span className="text-[var(--color-sun-deep)]">Video {index + 1}</span>
+                            <span>{formatDuration(video.durationSeconds)}</span>
+                          </div>
+                          <button
+                            aria-label={`Remove ${video.title}`}
+                            className="inline-flex size-9 items-center justify-center rounded-full border border-red-200 bg-white/70 text-red-700 transition hover:bg-red-50 cursor-pointer lg:hidden"
+                            disabled={isBusy}
+                            onClick={() => void deletePlaylistVideoAction(video.id)}
+                            type="button"
+                          >
+                            {isDeletingVideo ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                          </button>
+                        </div>
+
+                        <div className="hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:items-start lg:justify-end">
+                          <button
+                            aria-label={`Remove ${video.title}`}
+                            className="inline-flex size-9 items-center justify-center rounded-full border border-red-200 bg-white/70 text-red-700 transition hover:bg-red-50 cursor-pointer"
+                            disabled={isBusy}
+                            onClick={() => void deletePlaylistVideoAction(video.id)}
+                            type="button"
+                          >
+                            {isDeletingVideo ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                          </button>
+                        </div>
+
+                        <div className="mt-2 min-w-0 lg:mt-1 lg:col-start-1">
+                          <h3 className="break-words text-xl font-semibold text-[var(--color-ink)] lg:text-lg">{video.title}</h3>
+                          {channelLinks[video.youtubeVideoId] ? (
+                            <a
+                              className="mt-2 inline-block max-w-full break-words text-sm font-medium text-sky-700 underline decoration-sky-500/70 underline-offset-2 transition hover:text-sky-800 hover:decoration-sky-700 lg:mt-1"
+                              href={channelLinks[video.youtubeVideoId]}
+                              rel="noreferrer"
+                              target="_blank"
+                            >
+                              {video.channelTitle}
+                            </a>
+                          ) : (
+                            <p className="mt-2 break-words text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)] lg:mt-1">{video.channelTitle}</p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                    );
+                  })()
+                ))}
+              </div>
             </>
           ) : (
             <div className="mt-6 rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-              Select a playlist on the left to rename it, reorder videos, run AI search, or launch child mode.
+              Select a playlist on the left to rename it, reorder videos, search for videos, or launch child mode.
             </div>
           )}
-        </div>
-
-        <div className="panel">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="badge">AI search</p>
-              <h2 className="mt-3 font-display text-4xl text-[var(--color-ink)]">Fetch the best 10 videos, then approve them.</h2>
-            </div>
-            <WandSparkles className="size-8 text-[var(--color-teal-deep)]" />
-          </div>
-
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-            <input
-              className="field flex-1"
-              placeholder="Try: calm dinosaur science videos for preschool"
-              value={aiQuery}
-              onChange={(event) => setAiQuery(event.target.value)}
-            />
-            <button
-              className="button-primary"
-              disabled={!selectedPlaylist || aiQuery.trim().length < 2 || isBusy}
-              onClick={() =>
-                runAction(async () => {
-              await withProtectedAction(async () => {
-                    const response = await apiRequest<{
-                      runId: string;
-                      candidates: AiSearchCandidate[];
-                      warning?: string | null;
-                    }>("/api/ai/video-search", {
-                      method: "POST",
-                      body: JSON.stringify({ query: aiQuery.trim() })
-                    });
-                    setAiResults(response.candidates);
-                    setSelectedAiIds(response.candidates.map((candidate) => candidate.youtubeVideoId));
-                    setAiWarning(response.warning ?? null);
-                  });
-                }, "ai-search")
-              }
-              type="button"
-            >
-              {busyAction === "ai-search" ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
-              {busyAction === "ai-search" ? "Searching..." : "Search with AI"}
-            </button>
-          </div>
-
-          <div className="mt-5 grid gap-3">
-            {aiResults.map((candidate) => {
-              const checked = selectedAiIds.includes(candidate.youtubeVideoId);
-              return (
-                <label
-                  className={`grid gap-3 rounded-[2rem] border p-4 ${
-                    checked ? "border-[var(--color-teal)] bg-[color:color-mix(in_oklab,var(--color-teal)_12%,white)]" : "border-white/70 bg-white/70"
-                  }`}
-                  key={candidate.youtubeVideoId}
-                >
-                  <div className="flex gap-3">
-                    <input
-                      checked={checked}
-                      className="mt-2 size-4 accent-[var(--color-teal-deep)]"
-                      onChange={(event) =>
-                        setSelectedAiIds((current) =>
-                          event.target.checked
-                            ? [...current, candidate.youtubeVideoId]
-                            : current.filter((id) => id !== candidate.youtubeVideoId)
-                        )
-                      }
-                      type="checkbox"
-                    />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img alt="" className="h-20 w-32 rounded-2xl object-cover" src={candidate.thumbnailUrl} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <h3 className="truncate text-lg font-semibold text-[var(--color-ink)]">{candidate.title}</h3>
-                          <p className="truncate text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-                            {candidate.channelTitle}
-                          </p>
-                        </div>
-                        <div className="flex gap-2">
-                          <span className="badge">{formatDuration(candidate.durationSeconds)}</span>
-                          <span className="badge">{Math.round(candidate.score * 100)}%</span>
-                        </div>
-                      </div>
-                      <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_78%,white)]">{candidate.reason}</p>
-                    </div>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-
-          {aiResults.length > 0 ? (
-            <div className="mt-5 flex flex-wrap gap-3">
-              <button
-                className="button-primary"
-                disabled={!selectedPlaylist || selectedAiIds.length === 0 || isBusy}
-                onClick={() =>
-                  runAction(async () => {
-                    if (!selectedPlaylist) {
-                      return;
-                    }
-
-                    await withProtectedAction(async () => {
-                      const videos = aiResults
-                        .filter((candidate) => selectedAiIds.includes(candidate.youtubeVideoId))
-                        .map((candidate) => ({
-                          youtubeVideoId: candidate.youtubeVideoId,
-                          title: candidate.title,
-                          channelTitle: candidate.channelTitle,
-                          description: candidate.description,
-                          thumbnailUrl: candidate.thumbnailUrl,
-                          durationSeconds: candidate.durationSeconds
-                        }));
-
-                      await apiRequest(`/api/playlists/${selectedPlaylist.id}/videos/bulk`, {
-                        method: "POST",
-                        body: JSON.stringify({ videos })
-                      });
-
-                      setAiResults([]);
-                      setSelectedAiIds([]);
-                      setAiWarning(null);
-                      await refreshAll();
-                    });
-                  })
-                }
-                type="button"
-              >
-                <Plus className="size-4" />
-                Add approved videos
-              </button>
-              <button
-                className="button-secondary"
-                onClick={() => {
-                  setAiResults([]);
-                  setSelectedAiIds([]);
-                  setAiWarning(null);
-                }}
-                type="button"
-              >
-                Clear results
-              </button>
-            </div>
-          ) : null}
-
-          {aiWarning ? (
-            <div className="mt-5 rounded-3xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              {aiWarning}
-            </div>
-          ) : null}
-
-          {error ? <div className="mt-5 rounded-3xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
         </div>
       </aside>
     </section>

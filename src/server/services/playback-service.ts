@@ -78,11 +78,11 @@ export async function getPlaybackSession(householdId: string): Promise<PlaybackS
   return buildPlaybackSession(playlist, videos, session.currentIndex, session.startedAt, session.updatedAt);
 }
 
-export async function selectPlaylistForPlayback(householdId: string, playlistId: string) {
+export async function selectPlaylistForPlayback(householdId: string, playlistId: string, startIndex?: number) {
   const db = getDb();
   const { playlist, videos } = await getPlayablePlaylist(householdId, playlistId);
-  const startIndex = shuffleStartIndex(videos.length);
-  const currentVideo = videos[startIndex];
+  const normalizedStartIndex = startIndex === undefined ? shuffleStartIndex(videos.length) : wrapIndex(startIndex, videos.length);
+  const currentVideo = videos[normalizedStartIndex];
 
   const [existing] = await db
     .select()
@@ -96,7 +96,7 @@ export async function selectPlaylistForPlayback(householdId: string, playlistId:
       .set({
         playlistId,
         currentVideoId: currentVideo.id,
-        currentIndex: startIndex,
+        currentIndex: normalizedStartIndex,
         startedAt: new Date(),
         updatedAt: new Date()
       })
@@ -106,7 +106,7 @@ export async function selectPlaylistForPlayback(householdId: string, playlistId:
       householdId,
       playlistId,
       currentVideoId: currentVideo.id,
-      currentIndex: startIndex
+      currentIndex: normalizedStartIndex
     });
   }
 

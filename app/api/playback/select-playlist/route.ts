@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     const payload = await parseJsonBody(request, selectPlaylistPayloadSchema);
 
     return ok({
-      playback: await selectPlaylistForPlayback(auth.householdId, payload.playlistId)
+      playback: await selectPlaylistForPlayback(auth.householdId, payload.playlistId, payload.startIndex)
     });
   } catch (error) {
     return handleRouteError(error);

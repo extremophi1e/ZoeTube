@@ -6,7 +6,7 @@ export const env = {
   databaseUrl: requiredAtRuntime.DATABASE_URL,
   youtubeApiKey: process.env.YOUTUBE_API_KEY ?? "",
   openAiApiKey: process.env.OPENAI_API_KEY ?? "",
-  openAiModel: process.env.OPENAI_MODEL ?? "gpt-5-mini",
+  openAiModel: process.env.OPENAI_MODEL ?? "gpt-5-nano",
   sessionTtlDays: Number(process.env.SESSION_TTL_DAYS ?? "30"),
   passcodeSessionMinutes: Number(process.env.PASSCODE_SESSION_MINUTES ?? "15"),
   isProduction: process.env.NODE_ENV === "production"

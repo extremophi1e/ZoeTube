@@ -1,5 +1,5 @@
 import { reorderPlaylistVideosPayloadSchema } from "@/lib/contracts/zoetube";
-import { requireAuthContext, requireUnlockedPasscode } from "@/server/auth/session";
+import { requireAuthContext } from "@/server/auth/session";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
 import { listPlaylists, reorderPlaylistVideos } from "@/server/services/playlist-service";
 
@@ -12,7 +12,6 @@ type Context = {
 export async function PATCH(request: Request, context: Context) {
   try {
     const auth = await requireAuthContext();
-    await requireUnlockedPasscode(auth.parentUserId);
     const { playlistId } = await context.params;
     const payload = await parseJsonBody(request, reorderPlaylistVideosPayloadSchema);
 

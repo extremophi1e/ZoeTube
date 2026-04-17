@@ -4,10 +4,10 @@ declare global {
   interface Window {
     YT?: {
       Player: new (
-        element: HTMLElement,
+        element: HTMLElement | string,
         options: {
           height?: string | number;
-          videoId: string;
+          videoId?: string;
           playerVars?: Record<string, string | number>;
           width?: string | number;
           events?: {

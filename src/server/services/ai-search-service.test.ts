@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFallbackRanking, normalizeAiSearchQuery } from "@/server/services/ai-search-service";
+import { normalizeAiSearchQuery, rankYoutubeCandidates } from "@/server/services/ai-search-service";
 import type { AiSearchCandidate } from "@/lib/contracts/zoetube";
 
 const candidates: AiSearchCandidate[] = [
@@ -39,25 +39,25 @@ const candidates: AiSearchCandidate[] = [
   }
 ];
 
-describe("buildFallbackRanking", () => {
+describe("rankYoutubeCandidates", () => {
   it("prefers query-relevant, child-friendly candidates", () => {
-    const ranking = buildFallbackRanking("calm kids dinosaur learning videos", candidates, "OpenAI unavailable.");
+    const ranking = rankYoutubeCandidates("calm kids dinosaur learning videos", candidates);
 
     expect(ranking).toHaveLength(3);
     expect(ranking[0].youtubeVideoId).toBe("dino-1");
     expect(ranking[1].youtubeVideoId).toBe("dino-2");
-    expect(ranking[0].reason).toContain("OpenAI unavailable.");
+    expect(ranking[0].reason).toContain("YouTube results");
   });
 
-  it("limits the fallback list to 10 candidates", () => {
+  it("returns all ranked candidates", () => {
     const manyCandidates = Array.from({ length: 15 }, (_, index) => ({
       ...candidates[0],
       youtubeVideoId: `video-${index}`
     }));
 
-    const ranking = buildFallbackRanking("dinosaurs", manyCandidates, "OpenAI unavailable.");
+    const ranking = rankYoutubeCandidates("dinosaurs", manyCandidates);
 
-    expect(ranking).toHaveLength(10);
+    expect(ranking).toHaveLength(15);
   });
 });
 

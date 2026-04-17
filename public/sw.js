@@ -1,4 +1,4 @@
-const VERSION = "zoetube-v1";
+const VERSION = "zoetube-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -26,9 +26,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   const shouldCache =
     url.origin === self.location.origin &&
-    (url.pathname.startsWith("/_next/static/") ||
-      url.pathname === "/manifest.webmanifest" ||
-      url.pathname.startsWith("/icon"));
+    url.pathname.startsWith("/_next/static/");
 
   if (!shouldCache) {
     return;

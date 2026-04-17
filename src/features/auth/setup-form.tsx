@@ -47,7 +47,7 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
         <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Build the safe lane before the kid sees the screen.</h1>
         <p className="mt-4 max-w-2xl text-base text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
           ZoeTube uses one parent login plus a separate 4-digit passcode. The password keeps the household account secure.
-          The passcode protects playlist changes, AI search, and exiting child mode.
+          The passcode is only used to exit child mode.
         </p>
       </div>
 
@@ -139,7 +139,7 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
             {isPending ? "Creating ZoeTube..." : "Create household"}
           </button>
           <p className="text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-            Settings stay behind the passcode. Playback stays easy.
+            Dashboard changes use the parent login. The passcode stays reserved for exiting child mode.
           </p>
         </div>
       </form>

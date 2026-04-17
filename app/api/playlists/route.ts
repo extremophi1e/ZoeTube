@@ -2,7 +2,7 @@ import {
   createPlaylistPayloadSchema,
   patchPlaylistPayloadSchema
 } from "@/lib/contracts/zoetube";
-import { requireAuthContext, requireUnlockedPasscode } from "@/server/auth/session";
+import { requireAuthContext } from "@/server/auth/session";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
 import { createPlaylist, listPlaylists, reorderPlaylists } from "@/server/services/playlist-service";
 
@@ -20,7 +20,6 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const auth = await requireAuthContext();
-    await requireUnlockedPasscode(auth.parentUserId);
     const payload = await parseJsonBody(request, createPlaylistPayloadSchema);
     await createPlaylist(auth.householdId, payload.name);
 
@@ -35,7 +34,6 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const auth = await requireAuthContext();
-    await requireUnlockedPasscode(auth.parentUserId);
     const payload = await parseJsonBody(request, patchPlaylistPayloadSchema);
 
     if (!payload.orderedIds) {

@@ -38,9 +38,9 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   return (
     <section className="panel mx-auto max-w-xl">
       <p className="badge">Parent login</p>
-      <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Pick the playlist. Lock the rest.</h1>
+      <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Pick the playlist. Start child mode.</h1>
       <p className="mt-4 text-base text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-        Log in with the parent account, then use the passcode only when you need to manage content or exit child mode.
+        Log in with the parent account to manage playlists. The passcode is only used when exiting child mode.
       </p>
 
       <form autoComplete="on" className="mt-8 grid gap-4" onSubmit={handleSubmit}>
