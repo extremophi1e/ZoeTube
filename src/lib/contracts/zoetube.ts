@@ -1,0 +1,130 @@
+import { z } from "zod";
+
+export const playlistVideoSchema = z.object({
+  id: z.string().uuid(),
+  youtubeVideoId: z.string().min(3),
+  title: z.string().min(1),
+  channelTitle: z.string().min(1),
+  description: z.string().default(""),
+  thumbnailUrl: z.string().url(),
+  durationSeconds: z.number().int().nonnegative().nullable(),
+  sortOrder: z.number().int().nonnegative()
+});
+
+export const playlistSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(80),
+  sortOrder: z.number().int().nonnegative(),
+  videoCount: z.number().int().nonnegative(),
+  videos: z.array(playlistVideoSchema)
+});
+
+export const playbackSessionSchema = z.object({
+  playlistId: z.string().uuid(),
+  playlistName: z.string().min(1),
+  currentVideoId: z.string().uuid(),
+  currentYoutubeVideoId: z.string().min(3),
+  currentIndex: z.number().int().nonnegative(),
+  startedAt: z.string(),
+  updatedAt: z.string(),
+  videos: z.array(playlistVideoSchema)
+});
+
+export const aiSearchCandidateSchema = z.object({
+  youtubeVideoId: z.string().min(3),
+  title: z.string().min(1),
+  channelTitle: z.string().min(1),
+  description: z.string().default(""),
+  thumbnailUrl: z.string().url(),
+  durationSeconds: z.number().int().nonnegative().nullable(),
+  score: z.number().min(0).max(1),
+  reason: z.string().min(1),
+  madeForKids: z.boolean().optional()
+});
+
+export const passcodeStatusSchema = z.object({
+  unlocked: z.boolean(),
+  expiresAt: z.string().nullable()
+});
+
+export const bootstrapResponseSchema = z.object({
+  configured: z.boolean(),
+  authenticated: z.boolean(),
+  parentName: z.string().nullable(),
+  householdName: z.string().nullable(),
+  passcode: passcodeStatusSchema,
+  playback: playbackSessionSchema.nullable()
+});
+
+export const setupPayloadSchema = z.object({
+  householdName: z.string().trim().min(2).max(80),
+  parentName: z.string().trim().min(2).max(80),
+  email: z.string().trim().email(),
+  password: z.string().min(10).max(128),
+  passcode: z.string().regex(/^\d{4}$/)
+});
+
+export const loginPayloadSchema = z.object({
+  email: z.string().trim().email(),
+  password: z.string().min(1)
+});
+
+export const passcodeUnlockPayloadSchema = z.object({
+  passcode: z.string().regex(/^\d{4}$/)
+});
+
+export const createPlaylistPayloadSchema = z.object({
+  name: z.string().trim().min(1).max(80)
+});
+
+export const patchPlaylistPayloadSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+  orderedIds: z.array(z.string().uuid()).optional()
+});
+
+export const playlistVideoInputSchema = z.object({
+  youtubeVideoId: z.string().min(3),
+  title: z.string().min(1),
+  channelTitle: z.string().min(1),
+  description: z.string().default(""),
+  thumbnailUrl: z.string().url(),
+  durationSeconds: z.number().int().nonnegative().nullable()
+});
+
+export const bulkAddPlaylistVideosPayloadSchema = z.object({
+  videos: z.array(playlistVideoInputSchema).min(1).max(50)
+});
+
+export const manualAddPlaylistVideoPayloadSchema = z.object({
+  source: z.string().trim().min(3).max(500)
+});
+
+export const reorderPlaylistVideosPayloadSchema = z.object({
+  orderedIds: z.array(z.string().uuid()).min(1)
+});
+
+export const aiVideoSearchPayloadSchema = z.object({
+  query: z.string().trim().min(2).max(120)
+});
+
+export const selectPlaylistPayloadSchema = z.object({
+  playlistId: z.string().uuid()
+});
+
+export const navigatePlaybackPayloadSchema = z.object({
+  direction: z.enum(["next", "previous", "jump"]),
+  targetIndex: z.number().int().nonnegative().optional()
+});
+
+export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
+export type Playlist = z.infer<typeof playlistSchema>;
+export type PlaybackSession = z.infer<typeof playbackSessionSchema>;
+export type PasscodeStatus = z.infer<typeof passcodeStatusSchema>;
+export type AiSearchCandidate = z.infer<typeof aiSearchCandidateSchema>;
+export type BootstrapResponse = z.infer<typeof bootstrapResponseSchema>;
+export type SetupPayload = z.infer<typeof setupPayloadSchema>;
+export type LoginPayload = z.infer<typeof loginPayloadSchema>;
+export type CreatePlaylistPayload = z.infer<typeof createPlaylistPayloadSchema>;
+export type PlaylistVideoInput = z.infer<typeof playlistVideoInputSchema>;
+export type NavigatePlaybackPayload = z.infer<typeof navigatePlaybackPayloadSchema>;

@@ -1,0 +1,26 @@
+export {};
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        element: HTMLElement,
+        options: {
+          height?: string | number;
+          videoId: string;
+          playerVars?: Record<string, string | number>;
+          width?: string | number;
+          events?: {
+            onReady?: (event: any) => void;
+            onStateChange?: (event: any) => void;
+          };
+        }
+      ) => any;
+      PlayerState: {
+        PLAYING: number;
+        ENDED: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
