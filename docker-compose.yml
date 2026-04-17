@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-zoetube}
+      MYSQL_USER: ${MYSQL_USER:-write}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-p7Vh9Qm2Lx8Nw4Rc6Ty3Kd1Z}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-zoetube_root_password}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  app:
+    build:
+      context: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-write}:${MYSQL_PASSWORD:-p7Vh9Qm2Lx8Nw4Rc6Ty3Kd1Z}@db:3306/${MYSQL_DATABASE:-zoetube}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-nano}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      PASSCODE_SESSION_MINUTES: ${PASSCODE_SESSION_MINUTES:-15}
+      PORT: 3000
+    ports:
+      - "3000:3000"
+
+volumes:
+  mysql-data:

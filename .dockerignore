@@ -1,0 +1,17 @@
+node_modules
+.next
+.git
+.gitignore
+.vscode
+coverage
+playwright-report
+test-results
+.env
+.env.local
+.env.docker
+.env.*.local
+.next-dev.log
+ai-search-body.json
+dist
+drizzle/meta
+*.tsbuildinfo
