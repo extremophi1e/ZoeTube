@@ -234,7 +234,7 @@ export async function searchAndRankVideos(householdId: string, query: string) {
       query: normalizedQuery,
       status: "searching"
     })
-    .$returningId();
+    .returning({ id: aiSearchRuns.id });
 
   try {
     const rawCandidates = await fetchYoutubeCandidates(query);

@@ -34,9 +34,9 @@
     "clsx": "latest",
     "drizzle-orm": "latest",
     "lucide-react": "latest",
-    "mysql2": "latest",
     "next": "latest",
     "openai": "latest",
+    "pg": "latest",
     "react": "latest",
     "react-dom": "latest",
     "zod": "latest"
@@ -48,6 +48,7 @@
     "@testing-library/react": "latest",
     "@testing-library/user-event": "latest",
     "@types/node": "latest",
+    "@types/pg": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "drizzle-kit": "latest",

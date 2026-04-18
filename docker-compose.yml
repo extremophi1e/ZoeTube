@@ -1,25 +1,24 @@
 services:
   db:
-    image: mysql:8.4
+    image: postgres:17-alpine
     environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-zoetube}
-      MYSQL_USER: ${MYSQL_USER:-write}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-p7Vh9Qm2Lx8Nw4Rc6Ty3Kd1Z}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-zoetube_root_password}
+      POSTGRES_DB: ${POSTGRES_DATABASE:-zoetube}
+      POSTGRES_USER: ${POSTGRES_USER:-write}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoetube_write_password}
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"
+          "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"
         ]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 15s
     ports:
-      - "3306:3306"
+      - "5432:5432"
     volumes:
-      - mysql-data:/var/lib/mysql
+      - postgres-data:/var/lib/postgresql/data
 
   app:
     build:
@@ -28,7 +27,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: mysql://${MYSQL_USER:-write}:${MYSQL_PASSWORD:-p7Vh9Qm2Lx8Nw4Rc6Ty3Kd1Z}@db:3306/${MYSQL_DATABASE:-zoetube}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-write}:${POSTGRES_PASSWORD:-zoetube_write_password}@db:5432/${POSTGRES_DATABASE:-zoetube}
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-nano}
@@ -39,4 +38,4 @@ services:
       - "3000:3000"
 
 volumes:
-  mysql-data:
+  postgres-data:

@@ -1,19 +1,18 @@
-import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 
 import { requireDatabaseUrl } from "@/server/config/env";
 import * as schema from "@/server/db/schema";
 
-let pool: mysql.Pool | undefined;
+let pool: Pool | undefined;
 
 export function getDb() {
   if (!pool) {
-    pool = mysql.createPool({
-      uri: requireDatabaseUrl(),
-      connectionLimit: 10,
-      namedPlaceholders: true
+    pool = new Pool({
+      connectionString: requireDatabaseUrl(),
+      max: 10
     });
   }
 
-  return drizzle(pool, { schema, mode: "default" });
+  return drizzle(pool, { schema });
 }

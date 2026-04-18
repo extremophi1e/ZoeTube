@@ -16,4 +16,4 @@ ENV PORT=3000
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "node scripts/wait-for-mysql.mjs && npm run db:push && exec npm run start -- --hostname 0.0.0.0 --port ${PORT:-3000}"]
+CMD ["sh", "-c", "node scripts/wait-for-postgres.mjs && npm run db:push && exec npm run start -- --hostname 0.0.0.0 --port ${PORT:-3000}"]

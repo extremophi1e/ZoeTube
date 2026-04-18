@@ -1,33 +1,33 @@
 import { randomUUID } from "node:crypto";
 import {
   boolean,
-  char,
-  double,
-  int,
-  mysqlTable,
+  doublePrecision,
+  integer,
+  pgTable,
   text,
   timestamp,
+  uuid,
   uniqueIndex,
   varchar
-} from "drizzle-orm/mysql-core";
+} from "drizzle-orm/pg-core";
 
 const timestamps = {
   createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().onUpdateNow().notNull()
+  updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull()
 };
 
-export const households = mysqlTable("households", {
-  id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+export const households = pgTable("households", {
+  id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
   name: varchar("name", { length: 80 }).notNull(),
   childName: varchar("child_name", { length: 80 }).notNull(),
   ...timestamps
 });
 
-export const parentUsers = mysqlTable(
+export const parentUsers = pgTable(
   "parent_users",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    householdId: char("household_id", { length: 36 }).notNull(),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    householdId: uuid("household_id").notNull(),
     email: varchar("email", { length: 191 }).notNull(),
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
     passcodeHash: varchar("passcode_hash", { length: 255 }).notNull(),
@@ -38,11 +38,11 @@ export const parentUsers = mysqlTable(
   })
 );
 
-export const authSessions = mysqlTable(
+export const authSessions = pgTable(
   "auth_sessions",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    parentUserId: char("parent_user_id", { length: 36 }).notNull(),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    parentUserId: uuid("parent_user_id").notNull(),
     tokenHash: varchar("token_hash", { length: 128 }).notNull(),
     expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
@@ -52,11 +52,11 @@ export const authSessions = mysqlTable(
   })
 );
 
-export const passcodeUnlockSessions = mysqlTable(
+export const passcodeUnlockSessions = pgTable(
   "passcode_unlock_sessions",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    parentUserId: char("parent_user_id", { length: 36 }).notNull(),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    parentUserId: uuid("parent_user_id").notNull(),
     tokenHash: varchar("token_hash", { length: 128 }).notNull(),
     expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
@@ -66,26 +66,26 @@ export const passcodeUnlockSessions = mysqlTable(
   })
 );
 
-export const playlists = mysqlTable("playlists", {
-  id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-  householdId: char("household_id", { length: 36 }).notNull(),
+export const playlists = pgTable("playlists", {
+  id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+  householdId: uuid("household_id").notNull(),
   name: varchar("name", { length: 80 }).notNull(),
-  sortOrder: int("sort_order").notNull().default(0),
+  sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps
 });
 
-export const playlistVideos = mysqlTable(
+export const playlistVideos = pgTable(
   "playlist_videos",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    playlistId: char("playlist_id", { length: 36 }).notNull(),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    playlistId: uuid("playlist_id").notNull(),
     youtubeVideoId: varchar("youtube_video_id", { length: 32 }).notNull(),
     title: varchar("title", { length: 255 }).notNull(),
     channelTitle: varchar("channel_title", { length: 255 }).notNull(),
     description: text("description").notNull(),
     thumbnailUrl: varchar("thumbnail_url", { length: 512 }).notNull(),
-    durationSeconds: int("duration_seconds"),
-    sortOrder: int("sort_order").notNull().default(0),
+    durationSeconds: integer("duration_seconds"),
+    sortOrder: integer("sort_order").notNull().default(0),
     approvedAt: timestamp("approved_at", { mode: "date" }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
   },
@@ -97,45 +97,45 @@ export const playlistVideos = mysqlTable(
   })
 );
 
-export const playbackSessions = mysqlTable(
+export const playbackSessions = pgTable(
   "playback_sessions",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    householdId: char("household_id", { length: 36 }).notNull(),
-    playlistId: char("playlist_id", { length: 36 }).notNull(),
-    currentVideoId: char("current_video_id", { length: 36 }).notNull(),
-    currentIndex: int("current_index").notNull().default(0),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    householdId: uuid("household_id").notNull(),
+    playlistId: uuid("playlist_id").notNull(),
+    currentVideoId: uuid("current_video_id").notNull(),
+    currentIndex: integer("current_index").notNull().default(0),
     startedAt: timestamp("started_at", { mode: "date" }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().onUpdateNow().notNull()
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull()
   },
   (table) => ({
     householdUnique: uniqueIndex("playback_sessions_household_unique").on(table.householdId)
   })
 );
 
-export const aiSearchRuns = mysqlTable("ai_search_runs", {
-  id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-  householdId: char("household_id", { length: 36 }).notNull(),
+export const aiSearchRuns = pgTable("ai_search_runs", {
+  id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+  householdId: uuid("household_id").notNull(),
   query: varchar("query", { length: 120 }).notNull(),
   status: varchar("status", { length: 32 }).notNull().default("pending"),
   createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
   completedAt: timestamp("completed_at", { mode: "date" })
 });
 
-export const aiSearchCandidates = mysqlTable(
+export const aiSearchCandidates = pgTable(
   "ai_search_candidates",
   {
-    id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
-    aiSearchRunId: char("ai_search_run_id", { length: 36 }).notNull(),
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    aiSearchRunId: uuid("ai_search_run_id").notNull(),
     youtubeVideoId: varchar("youtube_video_id", { length: 32 }).notNull(),
     title: varchar("title", { length: 255 }).notNull(),
     channelTitle: varchar("channel_title", { length: 255 }).notNull(),
     description: text("description").notNull(),
     thumbnailUrl: varchar("thumbnail_url", { length: 512 }).notNull(),
-    durationSeconds: int("duration_seconds"),
-    modelScore: double("model_score").notNull().default(0),
+    durationSeconds: integer("duration_seconds"),
+    modelScore: doublePrecision("model_score").notNull().default(0),
     reason: text("reason").notNull(),
-    rankOrder: int("rank_order").notNull(),
+    rankOrder: integer("rank_order").notNull(),
     madeForKids: boolean("made_for_kids").notNull().default(false),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
   },

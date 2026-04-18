@@ -8,7 +8,7 @@ ZoeTube is a mobile-first Next.js web app that gives a parent a controlled YouTu
 - React 19
 - Tailwind CSS 4
 - TypeScript 6
-- MySQL 8.4 LTS
+- PostgreSQL 17
 - Drizzle ORM
 - OpenAI SDK
 - YouTube Data API + YouTube IFrame Player API
@@ -18,7 +18,7 @@ ZoeTube is a mobile-first Next.js web app that gives a parent a controlled YouTu
 Copy `.env.example` to `.env.local` and set:
 
 - `DATABASE_URL`
-  or `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`
+  or `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
 - `YOUTUBE_API_KEY`
 - `OPENAI_API_KEY` if you still want it available for future experiments
 - `OPENAI_MODEL` if you do not want the default
@@ -27,13 +27,13 @@ Copy `.env.example` to `.env.local` and set:
 
 1. Install dependencies: `npm install`
 2. Generate or update SQL migrations if needed: `npm run db:generate`
-3. Push the schema to MySQL: `npm run db:push`
+3. Push the schema to Postgres: `npm run db:push`
 4. Start the app: `npm run dev`
 5. Open `http://localhost:3000`
 
 ## Docker Dev Workflow
 
-Use this if you want Docker to replace your local MySQL and local `npm run dev` process.
+Use this if you want Docker to replace your local Postgres and local `npm run dev` process.
 
 1. Copy `.env.docker.example` to `.env.docker`.
 2. Add your `YOUTUBE_API_KEY` in `.env.docker`.
@@ -42,11 +42,11 @@ Use this if you want Docker to replace your local MySQL and local `npm run dev` 
 
 What this gives you:
 
-- MySQL runs in Docker.
+- Postgres runs in Docker.
 - Next.js runs in Docker in development mode.
 - Your source files are synced into the app container with Docker Compose watch instead of a raw bind mount.
 - Hot reload works when you edit files on the host machine.
-- The app container waits for MySQL, runs `npm run db:push`, and then starts `next dev --turbopack`.
+- The app container waits for Postgres, runs `npm run db:push`, and then starts `next dev --turbopack`.
 - `npm run docker:dev` and `npm run docker:dev:build` both run Compose in watch mode, so file syncing stays active while the dev stack is running.
 
 Useful commands:
@@ -61,7 +61,7 @@ Useful commands:
 
 Notes:
 
-- The Docker dev database is not published to the host, so it will not conflict with your native MySQL service on port `3306`.
+- The Docker dev database is not published to the host, so it will not conflict with your native Postgres service on port `5432`.
 - The app is still published on `http://localhost:3000`, so stop any local Next.js process already using that port.
 - If you change `package.json` or `package-lock.json`, Docker Compose watch will rebuild the app image automatically.
 
@@ -74,18 +74,18 @@ Notes:
 
 Notes:
 
-- The Compose stack starts both ZoeTube and MySQL 8.4.
-- The app container waits for MySQL, runs `npm run db:push`, and then starts Next.js.
-- The database is persisted in the `mysql-data` Docker volume.
+- The Compose stack starts both ZoeTube and Postgres 17.
+- The app container waits for Postgres, runs `npm run db:push`, and then starts Next.js.
+- The database is persisted in the `postgres-data` Docker volume.
 - To stop the stack, use `npm run docker:prod:down`.
-- To stop and delete the MySQL volume too, use `npm run docker:prod:reset`.
+- To stop and delete the Postgres volume too, use `npm run docker:prod:reset`.
 
 ## VSCode Debugging
 
 1. Open the project folder in VSCode.
-2. Make sure `.env.local` exists and your local MySQL instance is running.
+2. Make sure `.env.local` exists and your local Postgres instance is running.
 3. If this is a fresh checkout, run `npm install`.
-4. If the schema is not in MySQL yet, run `npm run db:push`.
+4. If the schema is not in Postgres yet, run `npm run db:push`.
 5. Open the Run and Debug panel in VSCode.
 6. Choose `ZoeTube: debug full stack` and press `F5`.
 7. If you already have `npm run dev` running in another terminal, stop it first so VSCode can start the debug session cleanly.
@@ -119,14 +119,14 @@ Breakpoint tips:
 
 ## Render
 
-If you deploy ZoeTube to Render, the web service must have MySQL connection details available at runtime.
+If you deploy ZoeTube to Render, the web service must have Postgres connection details available at runtime.
 
 You can configure either:
 
 - `DATABASE_URL`
-- or the separate variables `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`
+- or the separate variables `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
 
-For a MySQL private service on Render, use its internal hostname and port in those variables, or assemble them into `DATABASE_URL`.
+Render Free supports managed Postgres, so the simplest setup is to use the Postgres `DATABASE_URL` that Render provides for that database.
 
 ## Notes
 
