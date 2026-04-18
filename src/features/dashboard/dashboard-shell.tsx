@@ -1129,7 +1129,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                               <h3 className="break-words text-xl font-semibold text-[var(--color-ink)] lg:text-lg">{candidate.title}</h3>
                               {channelLinks[candidate.youtubeVideoId] ? (
                                 <a
-                                  className="mt-2 inline-block max-w-full break-words text-sm font-medium text-sky-700 underline decoration-sky-500/70 underline-offset-2 transition hover:text-sky-800 hover:decoration-sky-700 lg:mt-1"
+                                  className="mt-2 inline-block max-w-full break-words text-sm font-medium text-[var(--color-teal-deep)] underline decoration-[color:color-mix(in_oklab,var(--color-teal-deep)_62%,white)] underline-offset-2 transition hover:text-[color:color-mix(in_oklab,var(--color-teal-deep)_84%,black)] hover:decoration-[var(--color-teal-deep)] lg:mt-1"
                                   href={channelLinks[candidate.youtubeVideoId]}
                                   onClick={(event) => event.stopPropagation()}
                                   rel="noreferrer"
@@ -1279,7 +1279,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                           <h3 className="break-words text-xl font-semibold text-[var(--color-ink)] lg:text-lg">{video.title}</h3>
                           {channelLinks[video.youtubeVideoId] ? (
                             <a
-                              className="mt-2 inline-block max-w-full break-words text-sm font-medium text-sky-700 underline decoration-sky-500/70 underline-offset-2 transition hover:text-sky-800 hover:decoration-sky-700 lg:mt-1"
+                              className="mt-2 inline-block max-w-full break-words text-sm font-medium text-[var(--color-teal-deep)] underline decoration-[color:color-mix(in_oklab,var(--color-teal-deep)_62%,white)] underline-offset-2 transition hover:text-[color:color-mix(in_oklab,var(--color-teal-deep)_84%,black)] hover:decoration-[var(--color-teal-deep)] lg:mt-1"
                               href={channelLinks[video.youtubeVideoId]}
                               rel="noreferrer"
                               target="_blank"

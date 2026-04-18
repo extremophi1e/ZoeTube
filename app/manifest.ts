@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Parent-controlled YouTube playlists for kids.",
     start_url: "/",
     display: "standalone",
-    background_color: "#fff7ec",
-    theme_color: "#ff7a18",
+    background_color: "#fff5fb",
+    theme_color: "#ff73b8",
     icons: [
       {
         src: "/icon?size=192",
