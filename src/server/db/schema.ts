@@ -19,6 +19,7 @@ const timestamps = {
 export const households = mysqlTable("households", {
   id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
   name: varchar("name", { length: 80 }).notNull(),
+  childName: varchar("child_name", { length: 80 }).notNull(),
   ...timestamps
 });
 
@@ -27,7 +28,6 @@ export const parentUsers = mysqlTable(
   {
     id: char("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
     householdId: char("household_id", { length: 36 }).notNull(),
-    name: varchar("name", { length: 80 }).notNull(),
     email: varchar("email", { length: 191 }).notNull(),
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
     passcodeHash: varchar("passcode_hash", { length: 255 }).notNull(),

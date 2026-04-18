@@ -22,7 +22,7 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
     configured: true,
     authenticated: true,
     householdName: null,
-    parentName: null,
+    childName: null,
     passcode: {
       expiresAt: null,
       unlocked: false

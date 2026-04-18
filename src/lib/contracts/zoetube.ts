@@ -50,7 +50,7 @@ export const passcodeStatusSchema = z.object({
 export const bootstrapResponseSchema = z.object({
   configured: z.boolean(),
   authenticated: z.boolean(),
-  parentName: z.string().nullable(),
+  childName: z.string().nullable(),
   householdName: z.string().nullable(),
   passcode: passcodeStatusSchema,
   playback: playbackSessionSchema.nullable()
@@ -58,7 +58,7 @@ export const bootstrapResponseSchema = z.object({
 
 export const setupPayloadSchema = z.object({
   householdName: z.string().trim().min(2).max(80),
-  parentName: z.string().trim().min(2).max(80),
+  childName: z.string().trim().min(2).max(80),
   email: z.string().trim().email(),
   password: z.string().min(10).max(128),
   passcode: z.string().regex(/^\d{4}$/)

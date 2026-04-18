@@ -25,7 +25,8 @@ export async function createInitialSetup(input: SetupPayload) {
     const [household] = await tx
       .insert(households)
       .values({
-        name: input.householdName
+        name: input.householdName,
+        childName: input.childName
       })
       .$returningId();
 
@@ -33,7 +34,6 @@ export async function createInitialSetup(input: SetupPayload) {
       .insert(parentUsers)
       .values({
         householdId: household.id,
-        name: input.parentName,
         email: input.email.toLowerCase(),
         passwordHash,
         passcodeHash

@@ -38,10 +38,7 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   return (
     <section className="panel mx-auto max-w-xl">
       <p className="badge">Parent login</p>
-      <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Pick the playlist. Start child mode.</h1>
-      <p className="mt-4 text-base text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-        Log in with the parent account to manage playlists. The passcode is only used when exiting child mode.
-      </p>
+      <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">ZoeTube</h1>
 
       <form autoComplete="on" className="mt-8 grid gap-4" onSubmit={handleSubmit}>
         <label className="grid gap-2">
@@ -83,7 +80,6 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
           <button className="button-primary" disabled={isPending} type="submit">
             {isPending ? "Logging in..." : "Log in"}
           </button>
-          <span className="text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">Child mode stays in the app. No open browsing.</span>
         </div>
       </form>
     </section>

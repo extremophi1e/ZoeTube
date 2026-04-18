@@ -20,8 +20,8 @@ const baseCookieOptions = {
 export type AuthContext = {
   householdId: string;
   householdName: string;
+  childName: string;
   parentUserId: string;
-  parentName: string;
   email: string;
 };
 
@@ -70,10 +70,10 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
   const [record] = await db
     .select({
       parentUserId: parentUsers.id,
-      parentName: parentUsers.name,
       email: parentUsers.email,
       householdId: households.id,
       householdName: households.name,
+      childName: households.childName,
       expiresAt: authSessions.expiresAt
     })
     .from(authSessions)
@@ -94,8 +94,8 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
   return {
     householdId: record.householdId,
     householdName: record.householdName,
+    childName: record.childName,
     parentUserId: record.parentUserId,
-    parentName: record.parentName,
     email: record.email
   };
 }

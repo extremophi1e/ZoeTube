@@ -11,7 +11,7 @@ type SetupFormProps = {
 export function SetupForm({ onSuccess }: SetupFormProps) {
   const [form, setForm] = useState({
     householdName: "ZoeTube Home",
-    parentName: "",
+    childName: "",
     email: "",
     password: "",
     passcode: ""
@@ -65,14 +65,14 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
           />
         </label>
         <label className="grid gap-2">
-          <span className="text-sm font-medium text-[var(--color-ink)]">Parent name</span>
+          <span className="text-sm font-medium text-[var(--color-ink)]">Child name</span>
           <input
-            autoComplete="name"
+            autoComplete="given-name"
             className="field"
-            name="parentName"
-            value={form.parentName}
-            onChange={(event) => setForm((current) => ({ ...current, parentName: event.target.value }))}
-            placeholder="Parent name"
+            name="childName"
+            value={form.childName}
+            onChange={(event) => setForm((current) => ({ ...current, childName: event.target.value }))}
+            placeholder="Child name"
             required
           />
         </label>

@@ -12,7 +12,7 @@ export async function GET() {
       return ok({
         configured,
         authenticated: false,
-        parentName: null,
+        childName: null,
         householdName: null,
         passcode: {
           unlocked: false,
@@ -25,7 +25,7 @@ export async function GET() {
     return ok({
       configured: true,
       authenticated: true,
-      parentName: auth.parentName,
+      childName: auth.childName,
       householdName: auth.householdName,
       passcode: await getPasscodeStatus(auth.parentUserId),
       playback: await getPlaybackSession(auth.householdId)

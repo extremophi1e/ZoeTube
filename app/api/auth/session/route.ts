@@ -10,7 +10,7 @@ export async function GET() {
     return ok({
       configured,
       authenticated: Boolean(auth),
-      parentName: auth?.parentName ?? null,
+      childName: auth?.childName ?? null,
       householdName: auth?.householdName ?? null,
       email: auth?.email ?? null
     });

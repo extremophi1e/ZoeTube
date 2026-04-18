@@ -18,6 +18,7 @@ ZoeTube is a mobile-first Next.js web app that gives a parent a controlled YouTu
 Copy `.env.example` to `.env.local` and set:
 
 - `DATABASE_URL`
+  or `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`
 - `YOUTUBE_API_KEY`
 - `OPENAI_API_KEY` if you still want it available for future experiments
 - `OPENAI_MODEL` if you do not want the default
@@ -115,6 +116,17 @@ Breakpoint tips:
 - Type-check: `npx tsc --noEmit`
 - Unit/component tests: `npm test`
 - Production build: `npm run build`
+
+## Render
+
+If you deploy ZoeTube to Render, the web service must have MySQL connection details available at runtime.
+
+You can configure either:
+
+- `DATABASE_URL`
+- or the separate variables `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`
+
+For a MySQL private service on Render, use its internal hostname and port in those variables, or assemble them into `DATABASE_URL`.
 
 ## Notes
 

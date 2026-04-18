@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({
       ok: true,
       data: {
-        parentName: user.name
+        authenticated: true
       }
     });
 
