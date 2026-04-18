@@ -37,8 +37,8 @@ export function AppShell() {
   }, [loadBootstrap]);
 
   return (
-    <main className="min-h-screen overflow-x-hidden px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
-      <div className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10" />
+    <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
+      <div aria-hidden="true" className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10 overflow-hidden" />
 
       <div className="mx-auto w-full max-w-5xl">
         {!bootstrap ? (
