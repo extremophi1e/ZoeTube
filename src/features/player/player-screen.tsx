@@ -18,8 +18,11 @@ import {
   exitAppFullscreen,
   isDocumentFullscreen,
   isFullscreenSupported,
+  isOrientationLockSupported,
   isStandaloneDisplayMode,
-  requestAppFullscreen
+  lockLandscapeOrientation,
+  requestAppFullscreen,
+  unlockOrientation
 } from "@/lib/fullscreen";
 import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
@@ -51,6 +54,7 @@ export function PlayerScreen() {
   const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [pendingExit, setPendingExit] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
+  const [orientationLockSupported] = useState(() => isOrientationLockSupported());
   const [optimisticPlaybackPending, setOptimisticPlaybackPending] = useState(() => {
     const optimisticRecord = readOptimisticPlaybackRecord();
     return optimisticRecord?.status === "pending";
@@ -171,6 +175,29 @@ export function PlayerScreen() {
     void requestAppFullscreen().catch(() => undefined);
   }, [fullscreenSupported, isStandalone]);
 
+  useEffect(() => {
+    if (!fullscreenSupported || !orientationLockSupported || isStandalone) {
+      return;
+    }
+
+    if (isFullscreen) {
+      void lockLandscapeOrientation().catch(() => undefined);
+      return;
+    }
+
+    unlockOrientation();
+  }, [fullscreenSupported, isFullscreen, isStandalone, orientationLockSupported]);
+
+  useEffect(() => {
+    return () => {
+      if (!orientationLockSupported || isStandalone) {
+        return;
+      }
+
+      unlockOrientation();
+    };
+  }, [isStandalone, orientationLockSupported]);
+
   async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
     if (!bootstrap?.playback) {
       return;
@@ -219,6 +246,9 @@ export function PlayerScreen() {
 
   async function exitChildMode() {
     try {
+      if (orientationLockSupported && !isStandalone) {
+        unlockOrientation();
+      }
       await apiRequest("/api/playback/exit", { method: "POST" });
       router.push("/");
     } catch (exitError) {

@@ -4,7 +4,10 @@ import {
   getFullscreenElement,
   isDocumentFullscreen,
   isFullscreenSupported,
-  isStandaloneDisplayMode
+  isOrientationLockSupported,
+  isStandaloneDisplayMode,
+  lockLandscapeOrientation,
+  unlockOrientation
 } from "@/lib/fullscreen";
 
 describe("fullscreen helpers", () => {
@@ -13,6 +16,7 @@ describe("fullscreen helpers", () => {
     Reflect.deleteProperty(document.documentElement, "requestFullscreen");
     Reflect.deleteProperty(window, "matchMedia");
     Reflect.deleteProperty(window.navigator, "standalone");
+    Reflect.deleteProperty(screen, "orientation");
   });
 
   it("detects standalone display mode from navigator.standalone", () => {
@@ -55,5 +59,25 @@ describe("fullscreen helpers", () => {
 
     expect(getFullscreenElement()).toBe(element);
     expect(isDocumentFullscreen()).toBe(true);
+  });
+
+  it("reports orientation lock support and locks landscape", async () => {
+    const lock = vi.fn().mockResolvedValue(undefined);
+    const unlock = vi.fn();
+
+    Object.defineProperty(screen, "orientation", {
+      configurable: true,
+      value: {
+        lock,
+        unlock
+      }
+    });
+
+    expect(isOrientationLockSupported()).toBe(true);
+    await lockLandscapeOrientation();
+    expect(lock).toHaveBeenCalledWith("landscape");
+
+    unlockOrientation();
+    expect(unlock).toHaveBeenCalledTimes(1);
   });
 });

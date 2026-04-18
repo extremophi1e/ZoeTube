@@ -923,8 +923,8 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         />
       ) : null}
 
-      <div className="fixed right-3 top-3 z-50 sm:right-4 sm:top-4">
-        <div className="relative">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-end pl-[max(env(safe-area-inset-left),0.75rem)] pr-[max(env(safe-area-inset-right),0.75rem)] pt-[max(env(safe-area-inset-top),0.75rem)] sm:pl-[max(env(safe-area-inset-left),1rem)] sm:pr-[max(env(safe-area-inset-right),1rem)] sm:pt-[max(env(safe-area-inset-top),1rem)]">
+        <div className="pointer-events-auto relative">
           <button
             aria-expanded={menuOpen}
             aria-haspopup="menu"
@@ -938,11 +938,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
           {menuOpen ? (
             <div
-              className="absolute right-0 top-full z-50 mt-3 min-w-40 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
+              className="absolute right-0 top-full z-50 mt-3 min-w-40 overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
               role="menu"
             >
               <button
-                className="block w-full px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
+                className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
                 onClick={() => void logoutAction()}
                 role="menuitem"
                 type="button"

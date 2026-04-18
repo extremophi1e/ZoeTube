@@ -7,8 +7,15 @@ type FullscreenCapableDocument = Document & {
   webkitFullscreenElement?: Element | null;
 };
 
+type OrientationType = "landscape";
+
 type StandaloneNavigator = Navigator & {
   standalone?: boolean;
+};
+
+type ScreenOrientationWithLock = ScreenOrientation & {
+  lock?: (orientation: OrientationType) => Promise<void>;
+  unlock?: () => void;
 };
 
 function getFullscreenDocument() {
@@ -17,6 +24,14 @@ function getFullscreenDocument() {
 
 function getFullscreenRoot() {
   return document.documentElement as FullscreenCapableElement;
+}
+
+function getScreenOrientation() {
+  if (typeof screen === "undefined") {
+    return null;
+  }
+
+  return screen.orientation as ScreenOrientationWithLock | undefined | null;
 }
 
 export function isStandaloneDisplayMode() {
@@ -36,6 +51,11 @@ export function isFullscreenSupported() {
   const root = getFullscreenRoot();
 
   return Boolean(root.requestFullscreen || root.webkitRequestFullscreen || doc.exitFullscreen || doc.webkitExitFullscreen);
+}
+
+export function isOrientationLockSupported() {
+  const orientation = getScreenOrientation();
+  return Boolean(orientation?.lock && orientation?.unlock);
 }
 
 export function getFullscreenElement() {
@@ -81,4 +101,19 @@ export async function exitAppFullscreen() {
   }
 
   throw new Error("Fullscreen is not supported on this device.");
+}
+
+export async function lockLandscapeOrientation() {
+  const orientation = getScreenOrientation();
+
+  if (!orientation?.lock) {
+    throw new Error("Orientation lock is not supported on this device.");
+  }
+
+  await orientation.lock("landscape");
+}
+
+export function unlockOrientation() {
+  const orientation = getScreenOrientation();
+  orientation?.unlock?.();
 }
