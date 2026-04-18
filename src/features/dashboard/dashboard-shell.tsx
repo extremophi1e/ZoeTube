@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Play, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
 import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo } from "@/lib/contracts/zoetube";
@@ -101,11 +101,15 @@ function buildOptimisticPlaylistVideo(
 
 export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: DashboardShellProps) {
   const router = useRouter();
+  const dashboardTitle = bootstrap.childName ? `${bootstrap.childName}'s Playlists` : "Playlists";
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
+  const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(bootstrap.playback?.playlistId ?? null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [manualVideoSource, setManualVideoSource] = useState("");
@@ -124,7 +128,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     const data = await apiRequest<{ playlists: Playlist[] }>("/api/playlists");
     startTransition(() => {
       setPlaylists(data.playlists);
-      setSelectedPlaylistId((current) => current ?? data.playlists[0]?.id ?? null);
+      setSelectedPlaylistId((current) => (current && data.playlists.some((playlist) => playlist.id === current) ? current : null));
     });
   }, []);
 
@@ -159,7 +163,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   }, [lightboxVideo]);
 
   const selectedPlaylist = useMemo(
-    () => playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? playlists[0] ?? null,
+    () => (selectedPlaylistId ? playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null : null),
     [playlists, selectedPlaylistId]
   );
 
@@ -170,12 +174,18 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           ? preferredSelectedId
           : nextPlaylists.some((playlist) => playlist.id === selectedPlaylistId)
             ? selectedPlaylistId
-            : nextPlaylists[0]?.id ?? null;
+            : null;
 
       startTransition(() => {
         setPlaylists(nextPlaylists);
         setSelectedPlaylistId(resolvedSelectedId);
       });
+
+      if (resolvedSelectedId) {
+        setIsEditorOpen(true);
+      } else {
+        setIsEditorOpen(false);
+      }
 
       if (resolvedSelectedId && resolvedSelectedId !== selectedPlaylistId) {
         const resolvedPlaylist = nextPlaylists.find((playlist) => playlist.id === resolvedSelectedId);
@@ -270,18 +280,17 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       videos: []
     };
     const optimisticPlaylists = reindexPlaylists([...playlists, optimisticPlaylist]);
-    const optimisticSelectedPlaylistId = previousSelectedPlaylistId ?? optimisticPlaylist.id;
+    const optimisticSelectedPlaylistId = optimisticPlaylist.id;
 
     startTransition(() => {
       setError(null);
       setPlaylists(optimisticPlaylists);
+      setCreatePlaylistOpen(false);
       setNewPlaylistName("");
       setSelectedPlaylistId(optimisticSelectedPlaylistId);
     });
-
-    if (!previousSelectedPlaylistId) {
-      setRenameDraft(trimmedName);
-    }
+    setIsEditorOpen(true);
+    setRenameDraft(trimmedName);
 
     setIsBusy(true);
     setBusyAction("create-playlist");
@@ -293,19 +302,18 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           body: JSON.stringify({ name: trimmedName })
         });
 
-        syncPlaylists(response.playlists, previousSelectedPlaylistId ?? response.playlists.at(-1)?.id ?? null);
+        syncPlaylists(response.playlists, response.playlists.at(-1)?.id ?? null);
       });
     } catch (actionError) {
       startTransition(() => {
         setPlaylists(previousPlaylists);
+        setCreatePlaylistOpen(true);
         setSelectedPlaylistId(previousSelectedPlaylistId);
         setNewPlaylistName(previousName);
         setError(actionError instanceof Error ? actionError.message : "Action failed.");
       });
-
-      if (!previousSelectedPlaylistId) {
-        setRenameDraft("");
-      }
+      setIsEditorOpen(Boolean(previousSelectedPlaylistId));
+      setRenameDraft(previousSelectedPlaylistId ? renameValue : "");
     } finally {
       setIsBusy(false);
       setBusyAction(null);
@@ -767,6 +775,30 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     );
   }
 
+  async function logoutAction() {
+    const previousBootstrap = bootstrap;
+    setMenuOpen(false);
+    onBootstrapUpdate({
+      ...bootstrap,
+      authenticated: false,
+      playback: null
+    });
+    setError(null);
+    setIsBusy(true);
+    setBusyAction("logout");
+
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+      await onRefresh();
+    } catch (actionError) {
+      onBootstrapUpdate(previousBootstrap);
+      setError(actionError instanceof Error ? actionError.message : "Action failed.");
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
   return (
     <section className="grid w-full box-border gap-6 px-3 pb-10 pt-5 sm:px-4 md:px-6">
       {lightboxVideo ? (
@@ -775,6 +807,56 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           title={lightboxVideo.title}
           videoId={lightboxVideo.youtubeVideoId}
         />
+      ) : null}
+
+      {createPlaylistOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setCreatePlaylistOpen(false)}
+        >
+          <div
+            className="panel w-full max-w-md"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Create a playlist</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              Pick a name for the next approved-video playlist.
+            </p>
+
+            <input
+              autoFocus
+              className="field mt-6"
+              onChange={(event) => setNewPlaylistName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !isBusy && newPlaylistName.trim().length > 0) {
+                  event.preventDefault();
+                  void createPlaylistAction();
+                }
+              }}
+              placeholder="Playlist name"
+              value={newPlaylistName}
+            />
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                className="button-secondary"
+                onClick={() => setCreatePlaylistOpen(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="button-primary"
+                disabled={isBusy || newPlaylistName.trim().length === 0}
+                onClick={() => void createPlaylistAction()}
+                type="button"
+              >
+                {busyAction === "create-playlist" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Create playlist
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
 
       {deletePlaylistOpen && selectedPlaylist ? (
@@ -815,7 +897,50 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
       ) : null}
 
+      {menuOpen ? (
+        <button
+          aria-label="Close menu"
+          className="fixed inset-0 z-40 cursor-default"
+          onClick={() => setMenuOpen(false)}
+          type="button"
+        />
+      ) : null}
+
+      <div className="fixed right-[calc(env(safe-area-inset-right)+0.75rem)] top-[calc(env(safe-area-inset-top)+0.75rem)] z-50">
+        <div className="relative">
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label="Open menu"
+            className="inline-flex size-14 shrink-0 items-center justify-center rounded-full border border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.96)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.1)] transition hover:-translate-y-0.5"
+            onClick={() => setMenuOpen((current) => !current)}
+            type="button"
+          >
+            <Menu className="size-6 stroke-[2.2]" />
+          </button>
+
+          {menuOpen ? (
+            <div
+              className="absolute right-0 top-full z-50 mt-3 min-w-40 overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
+              role="menu"
+            >
+              <button
+                className="block w-full px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
+                onClick={() => void logoutAction()}
+                role="menuitem"
+                type="button"
+              >
+                Log out
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
       <div className="grid min-w-0 gap-6">
+        <div className="pr-20 pt-1 sm:pr-24">
+          <h1 className="font-display text-4xl leading-tight text-[var(--color-ink)] sm:text-5xl">{dashboardTitle}</h1>
+        </div>
         <div className="panel">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
@@ -823,48 +948,28 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                 <p className="badge">Playlist selection</p>
               </div>
 
-              <button
-                className="button-secondary px-4 py-2.5 text-sm"
-                onClick={async () => {
-                  const previousBootstrap = bootstrap;
-                  onBootstrapUpdate({
-                    ...bootstrap,
-                    authenticated: false,
-                    playback: null
-                  });
-                  setError(null);
-                  setIsBusy(true);
-                  setBusyAction("logout");
-
-                  try {
-                    await apiRequest("/api/auth/logout", { method: "POST" });
-                    await onRefresh();
-                  } catch (actionError) {
-                    onBootstrapUpdate(previousBootstrap);
-                    setError(actionError instanceof Error ? actionError.message : "Action failed.");
-                  } finally {
-                    setIsBusy(false);
-                    setBusyAction(null);
-                  }
-                }}
-                type="button"
-              >
-                <LogOut className="size-4" />
-                Log out
-              </button>
-            </div>
-
-            <div className="flex w-full flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              {activePlayback ? (
-                <button className="button-primary" onClick={() => router.push("/player")} type="button">
-                  <Play className="size-4" />
-                  Continue active playback
+              <div className="flex items-center gap-2">
+                <button
+                  aria-label="Create playlist"
+                  className="button-primary size-12 shrink-0 justify-center rounded-full p-0 shadow-[0_16px_30px_rgba(255,115,184,0.24)]"
+                  onClick={() => {
+                    setError(null);
+                    setMenuOpen(false);
+                    setCreatePlaylistOpen(true);
+                  }}
+                  title="Create playlist"
+                  type="button"
+                >
+                  <span aria-hidden="true" className="relative block size-6">
+                    <span className="absolute left-1/2 top-1/2 h-1 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
+                    <span className="absolute left-1/2 top-1/2 h-6 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
+                  </span>
                 </button>
-              ) : null}
+              </div>
             </div>
           </div>
 
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
             {playlists.length === 0 ? (
               <div className="rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
                 Create the first playlist to start child mode.
@@ -872,42 +977,89 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
             ) : null}
 
             {playlists.map((playlist) => {
-              const isSelected = selectedPlaylist?.id === playlist.id;
+              const isSelected = isEditorOpen && selectedPlaylist?.id === playlist.id;
               const isActive = activePlayback?.playlistId === playlist.id;
+              const coverVideo = playlist.videos[0] ?? null;
 
               return (
                 <article
                   className={`rounded-[2rem] border p-5 text-left transition ${
                     isSelected
                       ? "border-[var(--color-teal)] bg-[color:color-mix(in_oklab,var(--color-teal)_12%,white)] shadow-lg"
-                      : "border-white/70 bg-white/70 hover:-translate-y-0.5 hover:shadow-lg"
+                      : "border-[color:color-mix(in_oklab,var(--color-sun)_18%,white)] bg-white/78 shadow-[0_14px_32px_rgba(74,41,95,0.08)] hover:-translate-y-0.5 hover:shadow-lg"
                   }`}
                   key={playlist.id}
-                  onClick={() => {
-                    setSelectedPlaylistId(playlist.id);
-                    setRenameDraft(playlist.name);
-                  }}
                 >
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">{isActive ? "Active now" : "Playlist"}</p>
-                      <h3 className="mt-2 break-words text-2xl font-semibold text-[var(--color-ink)]">{playlist.name}</h3>
-                      <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-                        {playlist.videoCount} videos
-                      </p>
-                    </div>
-                    <div className="grid gap-2 sm:self-start">
+                  <div className="flex flex-col gap-4">
+                    <div className="min-w-0">
                       <button
-                        className="button-secondary text-sm"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          startPlaylistPlayback(playlist);
-                        }}
+                        aria-label={`Play ${playlist.name}`}
+                        className="mb-4 block w-full overflow-hidden rounded-[1.5rem] border border-white/70 bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] text-left transition hover:-translate-y-0.5 hover:shadow-lg"
+                        onClick={() => startPlaylistPlayback(playlist)}
                         type="button"
                       >
-                        <Play className="size-4" />
-                        Play
+                        {coverVideo ? (
+                          <div className="relative aspect-video w-full overflow-hidden">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              alt=""
+                              className="h-full w-full object-cover"
+                              src={coverVideo.thumbnailUrl}
+                            />
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                              <div className="flex size-16 items-center justify-center rounded-full bg-[rgba(255,255,255,0.4)] text-white shadow-[0_8px_24px_rgba(74,41,95,0.18)] backdrop-blur-[2px]">
+                                <Play className="ml-1 size-8 fill-current stroke-[1.75]" />
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="relative flex aspect-video w-full items-center justify-center bg-[linear-gradient(135deg,rgba(255,115,184,0.14),rgba(151,234,214,0.18))] text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-ink-soft)]">
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                              <div className="flex size-16 items-center justify-center rounded-full bg-[rgba(255,255,255,0.4)] text-white shadow-[0_8px_24px_rgba(74,41,95,0.18)] backdrop-blur-[2px]">
+                                <Play className="ml-1 size-8 fill-current stroke-[1.75]" />
+                              </div>
+                            </div>
+                            <span className="mt-20">Empty playlist</span>
+                          </div>
+                        )}
                       </button>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          {isActive ? (
+                            <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Active now</p>
+                          ) : null}
+                          <h3 className={`${isActive ? "mt-2" : ""} break-words text-2xl font-semibold text-[var(--color-ink)]`}>
+                            {playlist.name}
+                          </h3>
+                          <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+                            {playlist.videoCount} videos
+                          </p>
+                        </div>
+                        <button
+                          aria-label={`Edit ${playlist.name}`}
+                          className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full border transition ${
+                            isSelected
+                              ? "border-[var(--color-teal-deep)] bg-[color:color-mix(in_oklab,var(--color-teal)_18%,white)] text-[var(--color-teal-deep)]"
+                              : "border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.92)] text-[var(--color-ink)] hover:bg-[rgba(255,115,184,0.08)]"
+                          }`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (isSelected) {
+                              setIsEditorOpen(false);
+                              setSelectedPlaylistId(null);
+                              setRenameDraft("");
+                              return;
+                            }
+
+                            setSelectedPlaylistId(playlist.id);
+                            setRenameDraft(playlist.name);
+                            setIsEditorOpen(true);
+                          }}
+                          type="button"
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -915,61 +1067,36 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
             })}
           </div>
 
-          <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <input
-              className="field min-w-0 flex-1"
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !isBusy && newPlaylistName.trim().length > 0) {
-                  event.preventDefault();
-                  void createPlaylistAction();
-                }
-              }}
-              placeholder="New playlist name"
-              value={newPlaylistName}
-              onChange={(event) => setNewPlaylistName(event.target.value)}
-            />
-            <button
-              className="button-primary"
-              disabled={isBusy || newPlaylistName.trim().length === 0}
-              onClick={() => void createPlaylistAction()}
-              type="button"
-            >
-              <Plus className="size-4" />
-              Add playlist
-            </button>
-          </div>
         </div>
       </div>
 
-      <aside className="grid min-w-0 gap-6">
-        <div className="panel min-w-0">
+      {isEditorOpen && selectedPlaylist ? (
+        <aside className="grid min-w-0 gap-6">
+          <div className="panel min-w-0">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="badge">Playlist editor</p>
             </div>
-            {selectedPlaylist ? (
-              <div className="flex w-full gap-2 sm:w-auto">
-                <button
-                  className="button-secondary flex-1 sm:flex-none"
-                  disabled={selectedIndex <= 0}
-                  onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex - 1)}
-                  type="button"
-                >
-                  <ArrowUp className="size-4" />
-                </button>
-                <button
-                  className="button-secondary flex-1 sm:flex-none"
-                  disabled={selectedIndex === -1 || selectedIndex >= playlistIds.length - 1}
-                  onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex + 1)}
-                  type="button"
-                >
-                  <ArrowDown className="size-4" />
-                </button>
-              </div>
-            ) : null}
+            <div className="flex w-full gap-2 sm:w-auto">
+              <button
+                className="button-secondary flex-1 sm:flex-none"
+                disabled={selectedIndex <= 0}
+                onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex - 1)}
+                type="button"
+              >
+                <ArrowUp className="size-4" />
+              </button>
+              <button
+                className="button-secondary flex-1 sm:flex-none"
+                disabled={selectedIndex === -1 || selectedIndex >= playlistIds.length - 1}
+                onClick={() => void reorderPlaylistsAction(selectedIndex, selectedIndex + 1)}
+                type="button"
+              >
+                <ArrowDown className="size-4" />
+              </button>
+            </div>
           </div>
 
-          {selectedPlaylist ? (
             <>
               <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
                 <input
@@ -1153,6 +1280,22 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                 {aiResults.length > 0 ? (
                   <div className="mt-5 flex gap-3">
                     <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      disabled={aiResults.length === 0 || isBusy}
+                      onClick={() => setSelectedAiIds(aiResults.map((candidate) => candidate.youtubeVideoId))}
+                      type="button"
+                    >
+                      Select all
+                    </button>
+                    <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      disabled={selectedAiIds.length === 0 || isBusy}
+                      onClick={() => setSelectedAiIds([])}
+                      type="button"
+                    >
+                      Deselect all
+                    </button>
+                    <button
                       className="button-primary flex-1 sm:flex-none"
                       disabled={!selectedPlaylist || selectedAiIds.length === 0 || isBusy}
                       onClick={() => void addSelectedVideosAction()}
@@ -1298,13 +1441,9 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                 ))}
               </div>
             </>
-          ) : (
-            <div className="mt-6 rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-              Select a playlist on the left to rename it, reorder videos, search for videos, or launch child mode.
-            </div>
-          )}
-        </div>
-      </aside>
+          </div>
+        </aside>
+      ) : null}
     </section>
   );
 }
