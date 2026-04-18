@@ -44,11 +44,7 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
     <section className="panel mx-auto max-w-3xl">
       <div className="mb-8">
         <p className="badge">First-run setup</p>
-        <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Build the safe lane before the kid sees the screen.</h1>
-        <p className="mt-4 max-w-2xl text-base text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-          ZoeTube uses one parent login plus a separate 4-digit passcode. The password keeps the household account secure.
-          The passcode is only used to exit child mode.
-        </p>
+        <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Setup your household</h1>
       </div>
 
       <form autoComplete="off" className="grid gap-4 md:grid-cols-2" onSubmit={handleSubmit}>
@@ -60,7 +56,7 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
             name="householdName"
             value={form.householdName}
             onChange={(event) => setForm((current) => ({ ...current, householdName: event.target.value }))}
-            placeholder="ZoeTube Home"
+            placeholder="Household name"
             required
           />
         </label>
@@ -102,8 +98,8 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
             type="password"
             value={form.password}
             onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
-            placeholder="At least 10 characters"
-            minLength={10}
+            placeholder="At least 8 characters"
+            minLength={8}
             required
           />
         </label>

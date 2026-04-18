@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
@@ -123,6 +123,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [draggedVideoIndex, setDraggedVideoIndex] = useState<number | null>(null);
   const [dropTargetVideoIndex, setDropTargetVideoIndex] = useState<number | null>(null);
+  const previousEditedPlaylistIdRef = useRef<string | null>(null);
 
   const loadPlaylists = useCallback(async () => {
     const data = await apiRequest<{ playlists: Playlist[] }>("/api/playlists");
@@ -146,6 +147,16 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       setError(pendingError);
     }
   }, []);
+
+  useEffect(() => {
+    const editedPlaylistId = isEditorOpen ? selectedPlaylistId : null;
+
+    if (editedPlaylistId && previousEditedPlaylistIdRef.current !== editedPlaylistId) {
+      setAiQuery("");
+    }
+
+    previousEditedPlaylistIdRef.current = editedPlaylistId;
+  }, [isEditorOpen, selectedPlaylistId]);
 
   useEffect(() => {
     if (!lightboxVideo) {
@@ -972,7 +983,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             {playlists.length === 0 ? (
               <div className="rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-                Create the first playlist to start child mode.
+                No playlists yet. Click the <strong>+</strong> button to create your first playlist.
               </div>
             ) : null}
 
@@ -1201,6 +1212,47 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                   </button>
                 </div>
 
+                {aiResults.length > 0 ? (
+                  <div className="mt-5 flex gap-3">
+                    <button
+                      className="button-primary flex-1 sm:flex-none"
+                      disabled={!selectedPlaylist || selectedAiIds.length === 0 || isBusy}
+                      onClick={() => void addSelectedVideosAction()}
+                      type="button"
+                    >
+                      <Plus className="size-4" />
+                      Add videos
+                    </button>
+                    <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      disabled={aiResults.length === 0 || isBusy}
+                      onClick={() => setSelectedAiIds(aiResults.map((candidate) => candidate.youtubeVideoId))}
+                      type="button"
+                    >
+                      Select all
+                    </button>
+                    <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      disabled={selectedAiIds.length === 0 || isBusy}
+                      onClick={() => setSelectedAiIds([])}
+                      type="button"
+                    >
+                      Deselect all
+                    </button>
+                    <button
+                      className="button-secondary flex-1 sm:flex-none"
+                      onClick={() => {
+                        setAiResults([]);
+                        setSelectedAiIds([]);
+                        setAiWarning(null);
+                      }}
+                      type="button"
+                    >
+                      Clear results
+                    </button>
+                  </div>
+                ) : null}
+
                 <div className="mt-5 grid gap-3">
                   {aiResults.map((candidate, index) => {
                     const checked = selectedAiIds.includes(candidate.youtubeVideoId);
@@ -1276,47 +1328,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                     );
                   })}
                 </div>
-
-                {aiResults.length > 0 ? (
-                  <div className="mt-5 flex gap-3">
-                    <button
-                      className="button-secondary flex-1 sm:flex-none"
-                      disabled={aiResults.length === 0 || isBusy}
-                      onClick={() => setSelectedAiIds(aiResults.map((candidate) => candidate.youtubeVideoId))}
-                      type="button"
-                    >
-                      Select all
-                    </button>
-                    <button
-                      className="button-secondary flex-1 sm:flex-none"
-                      disabled={selectedAiIds.length === 0 || isBusy}
-                      onClick={() => setSelectedAiIds([])}
-                      type="button"
-                    >
-                      Deselect all
-                    </button>
-                    <button
-                      className="button-primary flex-1 sm:flex-none"
-                      disabled={!selectedPlaylist || selectedAiIds.length === 0 || isBusy}
-                      onClick={() => void addSelectedVideosAction()}
-                      type="button"
-                    >
-                      <Plus className="size-4" />
-                      Add videos
-                    </button>
-                    <button
-                      className="button-secondary flex-1 sm:flex-none"
-                      onClick={() => {
-                        setAiResults([]);
-                        setSelectedAiIds([]);
-                        setAiWarning(null);
-                      }}
-                      type="button"
-                    >
-                      Clear results
-                    </button>
-                  </div>
-                ) : null}
 
                 {error ? <div className="mt-5 rounded-3xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
               </div>

@@ -60,7 +60,7 @@ export const setupPayloadSchema = z.object({
   householdName: z.string().trim().min(2).max(80),
   childName: z.string().trim().min(2).max(80),
   email: z.string().trim().email(),
-  password: z.string().min(10).max(128),
+  password: z.string().min(8).max(128),
   passcode: z.string().regex(/^\d{4}$/)
 });
 
