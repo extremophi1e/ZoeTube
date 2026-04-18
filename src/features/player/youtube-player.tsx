@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChevronUp, Pause, Play, SkipBack, SkipForward, Volume2, X } from "lucide-react";
+import { ChevronUp, Maximize, Minimize, Pause, Play, SkipBack, SkipForward, Volume2, X } from "lucide-react";
 
 import { clamp, formatDuration } from "@/lib/utils";
 import { buildYoutubeEmbedUrl, loadYoutubeIframeApi } from "@/lib/youtube-iframe-api";
@@ -11,11 +11,14 @@ type YoutubePlayerProps = {
   title: string;
   currentIndex: number;
   totalVideos: number;
+  fullscreenAvailable: boolean;
+  isFullscreen: boolean;
   onNext: () => void | Promise<void>;
   onPrevious: () => void | Promise<void>;
   onEnded: () => void | Promise<void>;
   onOpenQueue: () => void;
   onExit: () => void;
+  onToggleFullscreen: () => void;
 };
 
 export function YoutubePlayer({
@@ -23,11 +26,14 @@ export function YoutubePlayer({
   title,
   currentIndex,
   totalVideos,
+  fullscreenAvailable,
+  isFullscreen,
   onNext,
   onPrevious,
   onEnded,
   onOpenQueue,
-  onExit
+  onExit,
+  onToggleFullscreen
 }: YoutubePlayerProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const playerRef = useRef<any>(null);
@@ -319,6 +325,19 @@ export function YoutubePlayer({
                 <ChevronUp className="size-4" />
                 Browse
               </button>
+              {fullscreenAvailable ? (
+                <button
+                  className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/18"
+                  onClick={() => {
+                    registerInteraction();
+                    onToggleFullscreen();
+                  }}
+                  type="button"
+                >
+                  {isFullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+                  {isFullscreen ? "Exit full screen" : "Full screen"}
+                </button>
+              ) : null}
 
               <div className="ml-auto flex min-w-[180px] items-center gap-3 rounded-full border border-white/14 bg-white/10 px-4 py-2 text-white">
                 <Volume2 className="size-4 shrink-0" />

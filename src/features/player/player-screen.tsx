@@ -8,10 +8,19 @@ import { Home } from "lucide-react";
 import { apiRequest } from "@/lib/client-api";
 import type { BootstrapResponse } from "@/lib/contracts/zoetube";
 import {
+  clearPendingChildFullscreenRequest,
   clearOptimisticPlaybackRecord,
+  readPendingChildFullscreenRequest,
   readOptimisticPlaybackRecord,
   writeDashboardError
 } from "@/lib/optimistic-playback";
+import {
+  exitAppFullscreen,
+  isDocumentFullscreen,
+  isFullscreenSupported,
+  isStandaloneDisplayMode,
+  requestAppFullscreen
+} from "@/lib/fullscreen";
 import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
 import { PlaylistCarousel } from "@/features/player/playlist-carousel";
@@ -41,10 +50,13 @@ export function PlayerScreen() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [pendingExit, setPendingExit] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
   const [optimisticPlaybackPending, setOptimisticPlaybackPending] = useState(() => {
     const optimisticRecord = readOptimisticPlaybackRecord();
     return optimisticRecord?.status === "pending";
   });
+  const [fullscreenSupported] = useState(() => isFullscreenSupported());
+  const [isStandalone] = useState(() => isStandaloneDisplayMode());
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -126,6 +138,39 @@ export function PlayerScreen() {
     return () => window.clearInterval(failureWatcher);
   }, [optimisticPlaybackPending, router]);
 
+  useEffect(() => {
+    function syncFullscreenState() {
+      setIsFullscreen(isDocumentFullscreen());
+    }
+
+    syncFullscreenState();
+    document.addEventListener("fullscreenchange", syncFullscreenState);
+    document.addEventListener("webkitfullscreenchange", syncFullscreenState as EventListener);
+
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreenState);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreenState as EventListener);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isStandalone || !fullscreenSupported) {
+      clearPendingChildFullscreenRequest();
+      return;
+    }
+
+    if (!readPendingChildFullscreenRequest()) {
+      return;
+    }
+
+    clearPendingChildFullscreenRequest();
+    if (isDocumentFullscreen()) {
+      return;
+    }
+
+    void requestAppFullscreen().catch(() => undefined);
+  }, [fullscreenSupported, isStandalone]);
+
   async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
     if (!bootstrap?.playback) {
       return;
@@ -178,6 +223,22 @@ export function PlayerScreen() {
       router.push("/");
     } catch (exitError) {
       setError(exitError instanceof Error ? exitError.message : "Unable to exit child mode.");
+    }
+  }
+
+  async function toggleFullscreen() {
+    if (isStandalone || !fullscreenSupported) {
+      return;
+    }
+
+    try {
+      if (isDocumentFullscreen()) {
+        await exitAppFullscreen();
+      } else {
+        await requestAppFullscreen();
+      }
+    } catch (fullscreenError) {
+      setError(fullscreenError instanceof Error ? fullscreenError.message : "Unable to change fullscreen mode.");
     }
   }
 
@@ -244,6 +305,8 @@ export function PlayerScreen() {
       <YoutubePlayer
         key={currentVideo.id}
         currentIndex={playback.currentIndex}
+        fullscreenAvailable={!isStandalone && fullscreenSupported}
+        isFullscreen={isFullscreen}
         onEnded={() => navigatePlayback("next")}
         onExit={() => {
           setPendingExit(true);
@@ -252,6 +315,9 @@ export function PlayerScreen() {
         onNext={() => navigatePlayback("next")}
         onOpenQueue={() => setQueueOpen(true)}
         onPrevious={() => navigatePlayback("previous")}
+        onToggleFullscreen={() => {
+          void toggleFullscreen();
+        }}
         totalVideos={playback.videos.length}
         title={currentVideo.title}
         videoId={currentVideo.youtubeVideoId}

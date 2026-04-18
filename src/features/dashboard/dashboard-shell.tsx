@@ -9,12 +9,14 @@ import { apiRequest } from "@/lib/client-api";
 import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo } from "@/lib/contracts/zoetube";
 import {
   buildOptimisticPlaybackSession,
+  writePendingChildFullscreenRequest,
   pickPlaybackStartIndex,
   readDashboardError,
   writeDashboardError,
   writeFailedOptimisticPlayback,
   writePendingOptimisticPlayback
 } from "@/lib/optimistic-playback";
+import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
 import { formatDuration } from "@/lib/utils";
 import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
@@ -753,7 +755,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     }
   }
 
-  function startPlaylistPlayback(playlist: Playlist) {
+  async function startPlaylistPlayback(playlist: Playlist) {
     if (playlist.videos.length === 0) {
       setError("Add at least one approved video before starting playback.");
       return;
@@ -765,6 +767,10 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setError(null);
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
+    if (!isStandaloneDisplayMode()) {
+      writePendingChildFullscreenRequest();
+      void requestAppFullscreen().catch(() => undefined);
+    }
     router.push("/player");
 
     void apiRequest<{ playback: BootstrapResponse["playback"] }>("/api/playback/select-playlist", {
@@ -917,7 +923,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         />
       ) : null}
 
-      <div className="fixed right-[calc(env(safe-area-inset-right)+0.75rem)] top-[calc(env(safe-area-inset-top)+0.75rem)] z-50">
+      <div className="fixed right-3 top-3 z-50 sm:right-4 sm:top-4">
         <div className="relative">
           <button
             aria-expanded={menuOpen}
@@ -932,7 +938,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
           {menuOpen ? (
             <div
-              className="absolute right-0 top-full z-50 mt-3 min-w-40 overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
+              className="absolute right-0 top-full z-50 mt-3 min-w-40 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
               role="menu"
             >
               <button
@@ -1006,7 +1012,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                       <button
                         aria-label={`Play ${playlist.name}`}
                         className="mb-4 block w-full overflow-hidden rounded-[1.5rem] border border-white/70 bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] text-left transition hover:-translate-y-0.5 hover:shadow-lg"
-                        onClick={() => startPlaylistPlayback(playlist)}
+                        onClick={() => void startPlaylistPlayback(playlist)}
                         type="button"
                       >
                         {coverVideo ? (

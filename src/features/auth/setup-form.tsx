@@ -134,9 +134,6 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
           <button className="button-primary" disabled={isPending} type="submit">
             {isPending ? "Creating ZoeTube..." : "Create household"}
           </button>
-          <p className="text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-            Dashboard changes use the parent login. The passcode stays reserved for exiting child mode.
-          </p>
         </div>
       </form>
     </section>

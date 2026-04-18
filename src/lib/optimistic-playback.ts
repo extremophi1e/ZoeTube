@@ -3,6 +3,7 @@ import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 
 const OPTIMISTIC_PLAYBACK_STORAGE_KEY = "zoetube.optimisticPlayback";
 const DASHBOARD_ERROR_STORAGE_KEY = "zoetube.dashboardError";
+const CHILD_FULLSCREEN_REQUEST_STORAGE_KEY = "zoetube.childFullscreenRequest";
 
 type OptimisticPlaybackRecord = {
   error: string | null;
@@ -114,4 +115,28 @@ export function writeDashboardError(error: string) {
   }
 
   window.sessionStorage.setItem(DASHBOARD_ERROR_STORAGE_KEY, error);
+}
+
+export function readPendingChildFullscreenRequest() {
+  if (!canUseStorage()) {
+    return false;
+  }
+
+  return window.sessionStorage.getItem(CHILD_FULLSCREEN_REQUEST_STORAGE_KEY) === "pending";
+}
+
+export function writePendingChildFullscreenRequest() {
+  if (!canUseStorage()) {
+    return;
+  }
+
+  window.sessionStorage.setItem(CHILD_FULLSCREEN_REQUEST_STORAGE_KEY, "pending");
+}
+
+export function clearPendingChildFullscreenRequest() {
+  if (!canUseStorage()) {
+    return;
+  }
+
+  window.sessionStorage.removeItem(CHILD_FULLSCREEN_REQUEST_STORAGE_KEY);
 }
