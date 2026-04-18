@@ -43,9 +43,10 @@ What this gives you:
 
 - MySQL runs in Docker.
 - Next.js runs in Docker in development mode.
-- Your source code is bind-mounted into the app container.
+- Your source files are synced into the app container with Docker Compose watch instead of a raw bind mount.
 - Hot reload works when you edit files on the host machine.
-- The app container waits for MySQL, runs `npm run db:push`, and then starts `next dev`.
+- The app container waits for MySQL, runs `npm run db:push`, and then starts `next dev --turbopack`.
+- `npm run docker:dev` and `npm run docker:dev:build` both run Compose in watch mode, so file syncing stays active while the dev stack is running.
 
 Useful commands:
 
@@ -61,7 +62,7 @@ Notes:
 
 - The Docker dev database is not published to the host, so it will not conflict with your native MySQL service on port `3306`.
 - The app is still published on `http://localhost:3000`, so stop any local Next.js process already using that port.
-- If you change `package.json` or `package-lock.json`, run `npm run docker:dev:build` again so the dev image is rebuilt with the new dependencies.
+- If you change `package.json` or `package-lock.json`, Docker Compose watch will rebuild the app image automatically.
 
 ## Docker Production-Style Stack
 
