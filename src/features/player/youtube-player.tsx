@@ -42,10 +42,12 @@ export function YoutubePlayer({
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(80);
-  const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsVisible, setControlsVisible] = useState(false);
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const hideControlsTimeoutRef = useRef<number | null>(null);
+  const controlsRevealArmedAtRef = useRef(0);
   const isPlayingRef = useRef(true);
+  const hasHandledInitialPlaybackRef = useRef(false);
   const handleEnded = useEffectEvent(() => {
     void onEnded();
   });
@@ -84,12 +86,17 @@ export function YoutubePlayer({
   }, [clearHideControlsTimer]);
 
   const registerInteraction = useCallback(() => {
+    if (performance.now() < controlsRevealArmedAtRef.current) {
+      return;
+    }
+
     showControls();
     scheduleHideControls();
   }, [scheduleHideControls, showControls]);
 
   useEffect(() => {
     let cancelled = false;
+    controlsRevealArmedAtRef.current = performance.now() + 600;
 
     void loadYoutubeIframeApi().then(() => {
       if (cancelled || !iframeRef.current) {
@@ -116,24 +123,28 @@ export function YoutubePlayer({
               setIsReady(true);
               event.target.playVideo();
               setVolume(event.target.getVolume());
-              showControls();
               scheduleHideControls();
             },
             onStateChange: (event: any) => {
               const state = event.data;
+              const playerState = YouTube.PlayerState;
               const playing = state === YouTube.PlayerState.PLAYING;
               isPlayingRef.current = playing;
               setIsPlaying(playing);
 
-              if (playing) {
-                showControls();
+              if (state === playerState.PLAYING) {
+                if (!hasHandledInitialPlaybackRef.current) {
+                  hasHandledInitialPlaybackRef.current = true;
+                } else {
+                  showControls();
+                }
                 scheduleHideControls();
-              } else {
+              } else if (state === playerState.PAUSED) {
                 clearHideControlsTimer();
                 showControls();
               }
 
-              if (state === YouTube.PlayerState.ENDED) {
+              if (state === playerState.ENDED) {
                 handleEnded();
               }
             }
@@ -227,14 +238,14 @@ export function YoutubePlayer({
       >
         <div className="flex items-start justify-end">
           <button
-            className={`pointer-events-auto inline-flex size-11 items-center justify-center rounded-full border border-white/16 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/50 ${
+            className={`pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-white/16 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/50 ${
               controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
             }`}
             onClick={onExit}
             aria-label="Exit child mode"
             type="button"
           >
-            <X className="size-5" />
+            <X className="size-4" />
           </button>
         </div>
       </div>
@@ -255,8 +266,8 @@ export function YoutubePlayer({
             </span>
           </div>
 
-          <div className="pointer-events-auto rounded-[2rem] border border-white/12 bg-black/28 px-4 py-3 backdrop-blur-md md:px-5">
-            <div className="flex items-center gap-3 text-sm text-white/76">
+          <div className="pointer-events-auto rounded-[1.5rem] border border-white/12 bg-black/28 px-3 py-2.5 backdrop-blur-md md:px-4">
+            <div className="flex items-center gap-2.5 text-xs text-white/76">
               <span className="min-w-12 text-left tabular-nums">{progressLabel}</span>
               <input
                 className="w-full accent-[var(--color-sun)]"
@@ -274,19 +285,19 @@ export function YoutubePlayer({
               <span className="min-w-12 text-right tabular-nums">{durationLabel}</span>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
               <button
-                className="inline-flex size-11 items-center justify-center rounded-full border border-white/14 bg-white/10 text-white transition hover:bg-white/18 disabled:opacity-45"
+                className="inline-flex size-8 items-center justify-center rounded-full border border-white/14 bg-white/10 text-white transition hover:bg-white/18 disabled:opacity-45"
                 onClick={() => {
                   registerInteraction();
                   void onPrevious();
                 }}
                 type="button"
               >
-                <SkipBack className="size-5" />
+                <SkipBack className="size-4" />
               </button>
               <button
-                className="inline-flex size-14 items-center justify-center rounded-full bg-white text-[var(--color-ink)] shadow-lg transition hover:scale-[1.02] disabled:opacity-45"
+                className="inline-flex size-10 items-center justify-center rounded-full bg-white text-[var(--color-ink)] shadow-lg transition hover:scale-[1.02] disabled:opacity-45"
                 disabled={!isReady}
                 onClick={() => {
                   registerInteraction();
@@ -302,45 +313,45 @@ export function YoutubePlayer({
                 }}
                 type="button"
               >
-                {isPlaying ? <Pause className="size-6" /> : <Play className="ml-0.5 size-6" />}
+                {isPlaying ? <Pause className="size-4" /> : <Play className="ml-0.5 size-4" />}
               </button>
               <button
-                className="inline-flex size-11 items-center justify-center rounded-full border border-white/14 bg-white/10 text-white transition hover:bg-white/18 disabled:opacity-45"
+                className="inline-flex size-8 items-center justify-center rounded-full border border-white/14 bg-white/10 text-white transition hover:bg-white/18 disabled:opacity-45"
                 onClick={() => {
                   registerInteraction();
                   void onNext();
                 }}
                 type="button"
               >
-                <SkipForward className="size-5" />
+                <SkipForward className="size-4" />
               </button>
               <button
-                className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/18"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/18"
                 onClick={() => {
                   registerInteraction();
                   onOpenQueue();
                 }}
                 type="button"
               >
-                <ChevronUp className="size-4" />
+                <ChevronUp className="size-3.5" />
                 Browse
               </button>
               {fullscreenAvailable ? (
                 <button
-                  className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/18"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/18"
                   onClick={() => {
                     registerInteraction();
                     onToggleFullscreen();
                   }}
                   type="button"
                 >
-                  {isFullscreen ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+                  {isFullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
                   {isFullscreen ? "Exit full screen" : "Full screen"}
                 </button>
               ) : null}
 
-              <div className="ml-auto flex min-w-[180px] items-center gap-3 rounded-full border border-white/14 bg-white/10 px-4 py-2 text-white">
-                <Volume2 className="size-4 shrink-0" />
+              <div className="ml-auto flex min-w-[130px] items-center gap-2 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-white">
+                <Volume2 className="size-3.5 shrink-0" />
                 <input
                   className="w-full accent-[var(--color-teal)]"
                   max={100}

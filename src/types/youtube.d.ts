@@ -17,6 +17,7 @@ declare global {
         }
       ) => any;
       PlayerState: {
+        PAUSED: number;
         PLAYING: number;
         ENDED: number;
       };

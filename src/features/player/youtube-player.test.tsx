@@ -30,6 +30,7 @@ describe("YoutubePlayer", () => {
     window.YT = {
       Player: playerCtor as never,
       PlayerState: {
+        PAUSED: 2,
         ENDED: 0,
         PLAYING: 1
       }

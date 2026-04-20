@@ -77,7 +77,7 @@ export function PlaylistCarousel({ open, videos, currentIndex, onSelect, onClose
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   alt=""
-                  className="block h-auto w-[min(70vw,20rem)] object-cover md:w-[18rem]"
+                  className="block h-auto w-[min(92vw,40rem)] object-cover md:w-[36rem]"
                   src={normalizeYoutubeThumbnailUrl(video.thumbnailUrl)}
                 />
               </button>
