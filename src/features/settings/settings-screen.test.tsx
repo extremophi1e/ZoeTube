@@ -81,4 +81,27 @@ describe("SettingsScreen", () => {
       )
     );
   });
+
+  it("does not show repeat-save loading when toggling play sound", async () => {
+    const user = userEvent.setup();
+    let resolveToggle: (value: SettingsResponse) => void = () => undefined;
+    const toggleRequest = new Promise<SettingsResponse>((resolve) => {
+      resolveToggle = resolve;
+    });
+
+    vi.mocked(apiRequest).mockResolvedValueOnce(settings).mockReturnValueOnce(toggleRequest);
+
+    render(<SettingsScreen />);
+
+    await screen.findByText("Play sound");
+    await user.click(screen.getByRole("button", { name: "Play sound" }));
+
+    expect(screen.getByRole("button", { name: "Save repeat" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save repeat/i })?.querySelector(".animate-spin")).toBeNull();
+
+    resolveToggle({
+      ...settings,
+      timeLimitEndBehavior: "sound"
+    });
+  });
 });

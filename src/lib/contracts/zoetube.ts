@@ -190,7 +190,11 @@ export const watchStatsDaySchema = z.object({
 });
 
 export const watchStatsResponseSchema = z.object({
-  days: z.array(watchStatsDaySchema)
+  days: z.array(watchStatsDaySchema),
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  totalDays: z.number().int().nonnegative(),
+  totalPages: z.number().int().positive()
 });
 
 export const dailyWatchStatusSchema = z.object({

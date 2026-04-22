@@ -7,6 +7,7 @@ import { HttpError } from "@/server/http";
 
 export const WATCH_HEARTBEAT_INTERVAL_MS = 10_000;
 export const WATCH_ABANDONED_CAP_MS = 20_000;
+export const WATCH_STATS_PAGE_SIZE = 10;
 
 type WatchInterval = typeof watchPlaybackIntervals.$inferSelect;
 type WatchSession = typeof watchSessions.$inferSelect;
@@ -379,7 +380,7 @@ function addIntervalToDays(
   }
 }
 
-export async function getWatchStats(householdId: string, requestedTimeZone: string | null | undefined) {
+export async function getWatchStats(householdId: string, requestedTimeZone: string | null | undefined, requestedPage = 1) {
   const db = getDb();
   const timeZone = normalizeStatsTimeZone(requestedTimeZone);
   const now = new Date();
@@ -409,17 +410,27 @@ export async function getWatchStats(householdId: string, requestedTimeZone: stri
     addIntervalToDays(days, interval, now, timeZone, session ? getTimeLimitHardCap(session) : null);
   }
 
+  const sortedDays = Array.from(days.values())
+    .sort((left, right) => right.date.localeCompare(left.date))
+    .map(
+      (day): WatchStatsDay => ({
+        date: day.date,
+        totalWatchSeconds: day.totalWatchSeconds,
+        totalWatchSessions: day.totalWatchSessions,
+        videos: Array.from(day.videos.values()),
+        playlists: Array.from(day.playlists.values())
+      })
+    );
+  const totalDays = sortedDays.length;
+  const totalPages = Math.max(1, Math.ceil(totalDays / WATCH_STATS_PAGE_SIZE));
+  const page = Math.min(Math.max(1, requestedPage), totalPages);
+  const startIndex = (page - 1) * WATCH_STATS_PAGE_SIZE;
+
   return {
-    days: Array.from(days.values())
-      .sort((left, right) => right.date.localeCompare(left.date))
-      .map(
-        (day): WatchStatsDay => ({
-          date: day.date,
-          totalWatchSeconds: day.totalWatchSeconds,
-          totalWatchSessions: day.totalWatchSessions,
-          videos: Array.from(day.videos.values()),
-          playlists: Array.from(day.playlists.values())
-        })
-      )
+    days: sortedDays.slice(startIndex, startIndex + WATCH_STATS_PAGE_SIZE),
+    page,
+    pageSize: WATCH_STATS_PAGE_SIZE,
+    totalDays,
+    totalPages
   };
 }

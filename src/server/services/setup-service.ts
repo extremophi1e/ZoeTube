@@ -39,7 +39,10 @@ export async function createInitialSetup(input: SetupPayload) {
         email: input.email.toLowerCase(),
         passwordHash,
         passcodeHash,
-        themePreference
+        themePreference,
+        dailyWatchLimitEnabled: false,
+        timeLimitEndBehavior: "sound",
+        timeLimitSoundRepeatSeconds: 10
       })
       .returning({ id: parentUsers.id });
 

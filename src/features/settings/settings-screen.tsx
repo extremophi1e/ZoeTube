@@ -8,7 +8,7 @@ import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { apiRequest } from "@/lib/client-api";
 import type { SettingsResponse, ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 
-type BusyAction = "daily" | "email" | "end-behavior" | "password" | "profile" | "theme" | null;
+type BusyAction = "daily" | "email" | "end-behavior" | "password" | "profile" | "repeat-sound" | "theme" | null;
 
 function getBrowserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -252,7 +252,7 @@ export function SettingsScreen() {
       ...settings,
       timeLimitSoundRepeatSeconds: seconds
     });
-    setBusyAction("end-behavior");
+    setBusyAction("repeat-sound");
     setError(null);
 
     try {
@@ -433,7 +433,7 @@ export function SettingsScreen() {
                   },
                   {
                     checked: timeLimitBehaviorShowsScreen(timeLimitEndBehavior),
-                    label: "Show playback is over screen",
+                    label: "Show Time's Up screen",
                     nextBehavior: (checked: boolean) =>
                       timeLimitBehaviorFromOptions(timeLimitBehaviorHasSound(timeLimitEndBehavior), checked)
                   }
@@ -474,11 +474,11 @@ export function SettingsScreen() {
                   </label>
                   <button
                     className="button-primary"
-                    disabled={busyAction === "end-behavior"}
+                    disabled={busyAction === "repeat-sound"}
                     onClick={() => void saveTimeLimitSoundRepeatSeconds()}
                     type="button"
                   >
-                    {busyAction === "end-behavior" ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                    {busyAction === "repeat-sound" ? <LoaderCircle className="size-4 animate-spin" /> : null}
                     Save repeat
                   </button>
                 </div>

@@ -19,8 +19,8 @@ export async function GET() {
           expiresAt: null
         },
         theme: "pink",
-        timeLimitEndBehavior: "screen",
-        timeLimitSoundRepeatSeconds: 0,
+        timeLimitEndBehavior: "sound",
+        timeLimitSoundRepeatSeconds: 10,
         playback: null
       });
     }

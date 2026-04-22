@@ -37,19 +37,21 @@ function formatDateLabel(dateKey: string) {
 export function WatchStatsScreen() {
   const router = useRouter();
   const [stats, setStats] = useState<WatchStatsResponse | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadStats = useCallback(async () => {
+  const loadStats = useCallback(async (page: number) => {
     setIsLoading(true);
     try {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const data = await apiRequest<WatchStatsResponse>(
-        `/api/watch-stats?timezone=${encodeURIComponent(timeZone)}`
+        `/api/watch-stats?timezone=${encodeURIComponent(timeZone)}&page=${page}`
       );
 
       startTransition(() => {
         setStats(data);
+        setCurrentPage(data.page);
         setError(null);
       });
     } catch (loadError) {
@@ -62,8 +64,15 @@ export function WatchStatsScreen() {
   }, []);
 
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
+    void loadStats(currentPage);
+  }, [currentPage, loadStats]);
+
+  function goToPage(page: number) {
+    setCurrentPage(page);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const showPagination = !isLoading && (stats?.totalDays ?? 0) > 10;
 
   return (
     <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
@@ -80,7 +89,7 @@ export function WatchStatsScreen() {
         {error ? (
           <section className="panel border-red-200 bg-red-50 text-red-800">
             <p>{error}</p>
-            <button className="button-secondary mt-4" onClick={() => void loadStats()} type="button">
+            <button className="button-secondary mt-4" onClick={() => void loadStats(currentPage)} type="button">
               Try again
             </button>
           </section>
@@ -95,7 +104,7 @@ export function WatchStatsScreen() {
           </section>
         ) : null}
 
-        {!isLoading && stats?.days.length === 0 ? (
+        {!isLoading && stats?.totalDays === 0 ? (
           <section className="panel text-center">
             <p className="badge mx-auto w-fit">No stats yet</p>
             <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">Start a playlist to collect stats.</h2>
@@ -159,6 +168,27 @@ export function WatchStatsScreen() {
             </article>
           ))}
         </div>
+
+        {showPagination && stats ? (
+          <nav aria-label="Watch stats pages" className="panel flex flex-wrap items-center justify-center gap-2">
+            {Array.from({ length: stats.totalPages }, (_, index) => index + 1).map((page) => (
+              <button
+                aria-current={page === stats.page ? "page" : undefined}
+                className={`inline-flex size-10 items-center justify-center rounded-full border text-sm font-semibold transition ${
+                  page === stats.page
+                    ? "border-[var(--color-sun)] bg-[var(--color-sun)] text-white shadow-[0_10px_24px_rgba(217,76,151,0.24)]"
+                    : "border-white/70 bg-white/70 text-[var(--color-ink)] hover:-translate-y-0.5 hover:bg-white"
+                }`}
+                disabled={page === stats.page || isLoading}
+                key={page}
+                onClick={() => goToPage(page)}
+                type="button"
+              >
+                {page}
+              </button>
+            ))}
+          </nav>
+        ) : null}
       </div>
     </main>
   );
