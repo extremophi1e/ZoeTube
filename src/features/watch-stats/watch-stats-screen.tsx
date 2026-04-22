@@ -1,0 +1,165 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { startTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, LoaderCircle } from "lucide-react";
+
+import { apiRequest } from "@/lib/client-api";
+import type { WatchStatsResponse } from "@/lib/contracts/zoetube";
+
+function formatWatchDuration(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+
+  return `${seconds}s`;
+}
+
+function formatDateLabel(dateKey: string) {
+  const date = new Date(`${dateKey}T00:00:00`);
+  return new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "long",
+    weekday: "long",
+    year: "numeric"
+  }).format(date);
+}
+
+export function WatchStatsScreen() {
+  const router = useRouter();
+  const [stats, setStats] = useState<WatchStatsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const loadStats = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const data = await apiRequest<WatchStatsResponse>(
+        `/api/watch-stats?timezone=${encodeURIComponent(timeZone)}`
+      );
+
+      startTransition(() => {
+        setStats(data);
+        setError(null);
+      });
+    } catch (loadError) {
+      startTransition(() => {
+        setError(loadError instanceof Error ? loadError.message : "Unable to load watch stats.");
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  return (
+    <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
+      <div aria-hidden="true" className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10 overflow-hidden" />
+
+      <div className="mx-auto grid w-full max-w-5xl gap-6">
+        <div className="flex items-center justify-between gap-3">
+          <button className="button-secondary" onClick={() => router.push("/")} type="button">
+            <ArrowLeft className="size-4" />
+            Dashboard
+          </button>
+        </div>
+
+        {error ? (
+          <section className="panel border-red-200 bg-red-50 text-red-800">
+            <p>{error}</p>
+            <button className="button-secondary mt-4" onClick={() => void loadStats()} type="button">
+              Try again
+            </button>
+          </section>
+        ) : null}
+
+        {isLoading ? (
+          <section className="panel grid min-h-48 place-items-center text-center">
+            <div>
+              <LoaderCircle className="mx-auto size-8 animate-spin text-[var(--color-sun)]" />
+              <p className="mt-3 text-sm text-[var(--color-ink-soft)]">Loading watch stats...</p>
+            </div>
+          </section>
+        ) : null}
+
+        {!isLoading && stats?.days.length === 0 ? (
+          <section className="panel text-center">
+            <p className="badge mx-auto w-fit">No stats yet</p>
+            <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">Start a playlist to collect stats.</h2>
+            <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
+              ZoeTube will begin tracking the next time child mode starts playing a video.
+            </p>
+          </section>
+        ) : null}
+
+        <div className="grid gap-5">
+          {stats?.days.map((day) => (
+            <article className="panel" key={day.date}>
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="badge">{day.date}</p>
+                  <h2 className="mt-3 font-display text-4xl text-[var(--color-ink)]">{formatDateLabel(day.date)}</h2>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 sm:min-w-72">
+                  <div className="rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/72 p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--color-ink-soft)]">
+                      Total watch time
+                    </p>
+                    <p className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">
+                      {formatWatchDuration(day.totalWatchSeconds)}
+                    </p>
+                  </div>
+                  <div className="rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/72 p-4">
+                    <p className="text-xs uppercase tracking-[0.22em] text-[var(--color-ink-soft)]">Sessions</p>
+                    <p className="mt-2 text-2xl font-semibold text-[var(--color-ink)]">{day.totalWatchSessions}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 grid gap-5">
+                <section>
+                  <h3 className="text-sm font-semibold uppercase tracking-[0.22em] text-[var(--color-ink-soft)]">
+                    Videos watched
+                  </h3>
+                  {day.videos.length > 0 ? (
+                    <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+                      {day.videos.map((video) => (
+                        <div
+                          className="overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_10px_22px_rgba(74,41,95,0.08)]"
+                          key={video.youtubeVideoId}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img alt="Watched video thumbnail" className="aspect-video w-full object-cover" src={video.thumbnailUrl} />
+                          <p className="px-3 py-2 text-center text-xs font-semibold text-[var(--color-ink)]">
+                            {formatWatchDuration(video.totalWatchSeconds)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-sm text-[var(--color-ink-soft)]">No playing time was recorded.</p>
+                  )}
+                </section>
+                
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+}
