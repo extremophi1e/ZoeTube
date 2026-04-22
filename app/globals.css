@@ -48,6 +48,34 @@ button:disabled,
   cursor: not-allowed;
 }
 
+.wave-hand {
+  animation: zoetube-wave 1.35s ease-in-out infinite;
+  transform-origin: 70% 70%;
+}
+
+@keyframes zoetube-wave {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  20% {
+    transform: rotate(18deg);
+  }
+
+  40% {
+    transform: rotate(-8deg);
+  }
+
+  60% {
+    transform: rotate(14deg);
+  }
+
+  80% {
+    transform: rotate(-4deg);
+  }
+}
+
 .ambient-grid {
   background-image:
     linear-gradient(rgba(74, 41, 95, 0.04) 1px, transparent 1px),

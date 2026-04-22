@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { MAX_CUSTOM_TIME_LIMIT_MINUTES, MIN_CUSTOM_TIME_LIMIT_MINUTES } from "@/lib/time-limit";
+
 export const playlistVideoSchema = z.object({
   id: z.string().uuid(),
   youtubeVideoId: z.string().min(3),
@@ -22,6 +24,11 @@ export const playlistSchema = z.object({
 export const playbackSessionSchema = z.object({
   playlistId: z.string().uuid(),
   playlistName: z.string().min(1),
+  watchSessionId: z.string().uuid().nullable(),
+  timeLimitMinutes: z.number().int().min(MIN_CUSTOM_TIME_LIMIT_MINUTES).max(MAX_CUSTOM_TIME_LIMIT_MINUTES).nullable(),
+  timeLimitStartedAt: z.string().nullable(),
+  timeLimitEndsAt: z.string().nullable(),
+  timeLimitExpired: z.boolean(),
   currentVideoId: z.string().uuid(),
   currentYoutubeVideoId: z.string().min(3),
   currentIndex: z.number().int().nonnegative(),
@@ -114,12 +121,53 @@ export const youtubeChannelLookupPayloadSchema = z.object({
 
 export const selectPlaylistPayloadSchema = z.object({
   playlistId: z.string().uuid(),
-  startIndex: z.number().int().nonnegative().optional()
+  startIndex: z.number().int().nonnegative().optional(),
+  timeLimitMinutes: z
+    .number()
+    .int()
+    .min(MIN_CUSTOM_TIME_LIMIT_MINUTES)
+    .max(MAX_CUSTOM_TIME_LIMIT_MINUTES)
+    .nullable()
+    .optional()
 });
 
 export const navigatePlaybackPayloadSchema = z.object({
   direction: z.enum(["next", "previous", "jump"]),
   targetIndex: z.number().int().nonnegative().optional()
+});
+
+export const watchHeartbeatPayloadSchema = z.object({
+  watchSessionId: z.string().uuid(),
+  playlistVideoId: z.string().uuid(),
+  youtubeVideoId: z.string().min(3),
+  thumbnailUrl: z.string().url()
+});
+
+export const watchStopPayloadSchema = z.object({
+  watchSessionId: z.string().uuid()
+});
+
+export const watchStatsVideoSchema = z.object({
+  youtubeVideoId: z.string().min(3),
+  thumbnailUrl: z.string().url(),
+  totalWatchSeconds: z.number().int().nonnegative()
+});
+
+export const watchStatsPlaylistSchema = z.object({
+  playlistId: z.string().uuid(),
+  name: z.string().min(1)
+});
+
+export const watchStatsDaySchema = z.object({
+  date: z.string(),
+  totalWatchSeconds: z.number().int().nonnegative(),
+  totalWatchSessions: z.number().int().nonnegative(),
+  videos: z.array(watchStatsVideoSchema),
+  playlists: z.array(watchStatsPlaylistSchema)
+});
+
+export const watchStatsResponseSchema = z.object({
+  days: z.array(watchStatsDaySchema)
 });
 
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
@@ -133,3 +181,7 @@ export type LoginPayload = z.infer<typeof loginPayloadSchema>;
 export type CreatePlaylistPayload = z.infer<typeof createPlaylistPayloadSchema>;
 export type PlaylistVideoInput = z.infer<typeof playlistVideoInputSchema>;
 export type NavigatePlaybackPayload = z.infer<typeof navigatePlaybackPayloadSchema>;
+export type WatchHeartbeatPayload = z.infer<typeof watchHeartbeatPayloadSchema>;
+export type WatchStopPayload = z.infer<typeof watchStopPayloadSchema>;
+export type WatchStatsDay = z.infer<typeof watchStatsDaySchema>;
+export type WatchStatsResponse = z.infer<typeof watchStatsResponseSchema>;

@@ -1,4 +1,5 @@
 import type { PlaybackSession, Playlist } from "@/lib/contracts/zoetube";
+import { computeTimeLimitEndsAt } from "@/lib/time-limit";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 
 const OPTIMISTIC_PLAYBACK_STORAGE_KEY = "zoetube.optimisticPlayback";
@@ -19,14 +20,25 @@ export function pickPlaybackStartIndex(videoCount: number) {
   return shuffleStartIndex(videoCount);
 }
 
-export function buildOptimisticPlaybackSession(playlist: Playlist, currentIndex: number): PlaybackSession {
+export function buildOptimisticPlaybackSession(
+  playlist: Playlist,
+  currentIndex: number,
+  timeLimitMinutes: number | null = null
+): PlaybackSession {
   const normalizedIndex = wrapIndex(currentIndex, playlist.videos.length);
-  const now = toIsoString(new Date());
+  const nowDate = new Date();
+  const now = toIsoString(nowDate);
+  const timeLimitEndsAt = timeLimitMinutes ? computeTimeLimitEndsAt(nowDate, timeLimitMinutes) : null;
   const currentVideo = playlist.videos[normalizedIndex];
 
   return {
     playlistId: playlist.id,
     playlistName: playlist.name,
+    watchSessionId: null,
+    timeLimitMinutes,
+    timeLimitStartedAt: timeLimitMinutes ? now : null,
+    timeLimitEndsAt: timeLimitEndsAt ? toIsoString(timeLimitEndsAt) : null,
+    timeLimitExpired: false,
     currentVideoId: currentVideo.id,
     currentYoutubeVideoId: currentVideo.youtubeVideoId,
     currentIndex: normalizedIndex,

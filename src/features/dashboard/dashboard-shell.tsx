@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Sea
 
 import { apiRequest } from "@/lib/client-api";
 import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo } from "@/lib/contracts/zoetube";
+import { MAX_CUSTOM_TIME_LIMIT_MINUTES, TIME_LIMIT_PRESET_MINUTES } from "@/lib/time-limit";
 import {
   buildOptimisticPlaybackSession,
   writePendingChildFullscreenRequest,
@@ -109,6 +110,9 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
+  const [playlistStartTarget, setPlaylistStartTarget] = useState<Playlist | null>(null);
+  const [customTimeLimitMinutes, setCustomTimeLimitMinutes] = useState("");
+  const [timeLimitError, setTimeLimitError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -755,16 +759,29 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     }
   }
 
-  async function startPlaylistPlayback(playlist: Playlist) {
+  function openPlaylistStartSheet(playlist: Playlist) {
+    if (playlist.videos.length === 0) {
+      setError("Add at least one approved video before starting playback.");
+      return;
+    }
+
+    setError(null);
+    setTimeLimitError(null);
+    setCustomTimeLimitMinutes("");
+    setPlaylistStartTarget(playlist);
+  }
+
+  async function startPlaylistPlayback(playlist: Playlist, timeLimitMinutes: number | null = null) {
     if (playlist.videos.length === 0) {
       setError("Add at least one approved video before starting playback.");
       return;
     }
 
     const startIndex = pickPlaybackStartIndex(playlist.videos.length);
-    const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex);
+    const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex, timeLimitMinutes);
 
     setError(null);
+    setPlaylistStartTarget(null);
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
     if (!isStandaloneDisplayMode()) {
@@ -777,13 +794,29 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       method: "POST",
       body: JSON.stringify({
         playlistId: playlist.id,
-        startIndex
+        startIndex,
+        timeLimitMinutes
       })
     }).catch((actionError) => {
       const message = actionError instanceof Error ? actionError.message : "Unable to start child mode.";
       writeFailedOptimisticPlayback(optimisticPlayback, message);
       writeDashboardError(message);
     });
+  }
+
+  function startCustomTimeLimitPlayback() {
+    const minutes = Number(customTimeLimitMinutes);
+
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_CUSTOM_TIME_LIMIT_MINUTES) {
+      setTimeLimitError(`Enter a whole number from 1 to ${MAX_CUSTOM_TIME_LIMIT_MINUTES} minutes.`);
+      return;
+    }
+
+    if (!playlistStartTarget) {
+      return;
+    }
+
+    void startPlaylistPlayback(playlistStartTarget, minutes);
   }
 
   function toggleAiSelection(videoId: string) {
@@ -914,6 +947,87 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
       ) : null}
 
+      {playlistStartTarget ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setPlaylistStartTarget(null)}
+        >
+          <div
+            className="panel w-full max-w-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <p className="badge">Start watching</p>
+            <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">{playlistStartTarget.name}</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              Choose a viewing time limit, or start with no limit.
+            </p>
+
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <button
+                className="button-secondary justify-center"
+                onClick={() => void startPlaylistPlayback(playlistStartTarget, null)}
+                type="button"
+              >
+                No limit
+              </button>
+              {TIME_LIMIT_PRESET_MINUTES.map((minutes) => (
+                <button
+                  className="button-primary justify-center"
+                  key={minutes}
+                  onClick={() => void startPlaylistPlayback(playlistStartTarget, minutes)}
+                  type="button"
+                >
+                  {minutes}m
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
+              <label className="grid gap-2">
+                <span className="text-sm font-medium text-[var(--color-ink)]">Custom minutes</span>
+                <input
+                  className="field"
+                  inputMode="numeric"
+                  max={MAX_CUSTOM_TIME_LIMIT_MINUTES}
+                  min={1}
+                  onChange={(event) => {
+                    setTimeLimitError(null);
+                    setCustomTimeLimitMinutes(event.target.value.replace(/\D/g, "").slice(0, 3));
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      startCustomTimeLimitPlayback();
+                    }
+                  }}
+                  placeholder="Example: 15"
+                  type="number"
+                  value={customTimeLimitMinutes}
+                />
+              </label>
+              {timeLimitError ? (
+                <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {timeLimitError}
+                </p>
+              ) : null}
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  className="button-primary"
+                  disabled={customTimeLimitMinutes.trim().length === 0}
+                  onClick={startCustomTimeLimitPlayback}
+                  type="button"
+                >
+                  Start custom time
+                </button>
+                <button className="button-secondary" onClick={() => setPlaylistStartTarget(null)} type="button">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {menuOpen ? (
         <button
           aria-label="Close menu"
@@ -967,6 +1081,16 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
               <div className="flex items-center gap-2">
                 <button
+                  className="button-secondary whitespace-nowrap px-4 py-2 text-sm"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    router.push("/watch-stats");
+                  }}
+                  type="button"
+                >
+                  Watch Stats
+                </button>
+                <button
                   aria-label="Create playlist"
                   className="button-primary size-12 shrink-0 justify-center rounded-full p-0 shadow-[0_16px_30px_rgba(255,115,184,0.24)]"
                   onClick={() => {
@@ -1012,7 +1136,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                       <button
                         aria-label={`Play ${playlist.name}`}
                         className="mb-4 block w-full overflow-hidden rounded-[1.5rem] border border-white/70 bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] text-left transition hover:-translate-y-0.5 hover:shadow-lg"
-                        onClick={() => void startPlaylistPlayback(playlist)}
+                        onClick={() => openPlaylistStartSheet(playlist)}
                         type="button"
                       >
                         {coverVideo ? (

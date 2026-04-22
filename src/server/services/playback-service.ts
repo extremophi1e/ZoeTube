@@ -1,10 +1,12 @@
 import { and, eq } from "drizzle-orm";
 
 import type { NavigatePlaybackPayload, PlaybackSession } from "@/lib/contracts/zoetube";
+import { computeTimeLimitEndsAt, isTimeLimitExpired } from "@/lib/time-limit";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
 import { playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
+import { closeWatchSession, createWatchSession } from "@/server/services/watch-stats-service";
 
 async function getPlayablePlaylist(householdId: string, playlistId: string) {
   const db = getDb();
@@ -36,7 +38,11 @@ function buildPlaybackSession(
   videos: (typeof playlistVideos.$inferSelect)[],
   currentIndex: number,
   startedAt: Date,
-  updatedAt: Date
+  updatedAt: Date,
+  watchSessionId: string | null,
+  timeLimitMinutes: number | null,
+  timeLimitStartedAt: Date | null,
+  timeLimitEndsAt: Date | null
 ): PlaybackSession {
   const normalizedIndex = wrapIndex(currentIndex, videos.length);
   const currentVideo = videos[normalizedIndex];
@@ -44,6 +50,11 @@ function buildPlaybackSession(
   return {
     playlistId: playlist.id,
     playlistName: playlist.name,
+    watchSessionId,
+    timeLimitMinutes,
+    timeLimitStartedAt: timeLimitStartedAt ? toIsoString(timeLimitStartedAt) : null,
+    timeLimitEndsAt: timeLimitEndsAt ? toIsoString(timeLimitEndsAt) : null,
+    timeLimitExpired: isTimeLimitExpired(timeLimitEndsAt),
     currentVideoId: currentVideo.id,
     currentYoutubeVideoId: currentVideo.youtubeVideoId,
     currentIndex: normalizedIndex,
@@ -75,10 +86,25 @@ export async function getPlaybackSession(householdId: string): Promise<PlaybackS
   }
 
   const { playlist, videos } = await getPlayablePlaylist(householdId, session.playlistId);
-  return buildPlaybackSession(playlist, videos, session.currentIndex, session.startedAt, session.updatedAt);
+  return buildPlaybackSession(
+    playlist,
+    videos,
+    session.currentIndex,
+    session.startedAt,
+    session.updatedAt,
+    session.watchSessionId,
+    session.timeLimitMinutes,
+    session.timeLimitStartedAt,
+    session.timeLimitEndsAt
+  );
 }
 
-export async function selectPlaylistForPlayback(householdId: string, playlistId: string, startIndex?: number) {
+export async function selectPlaylistForPlayback(
+  householdId: string,
+  playlistId: string,
+  startIndex?: number,
+  timeLimitMinutes?: number | null
+) {
   const db = getDb();
   const { playlist, videos } = await getPlayablePlaylist(householdId, playlistId);
   const normalizedStartIndex = startIndex === undefined ? shuffleStartIndex(videos.length) : wrapIndex(startIndex, videos.length);
@@ -90,23 +116,45 @@ export async function selectPlaylistForPlayback(householdId: string, playlistId:
     .where(eq(playbackSessions.householdId, householdId))
     .limit(1);
 
+  if (existing?.watchSessionId) {
+    await closeWatchSession(householdId, existing.watchSessionId);
+  }
+
+  const now = new Date();
+  const normalizedTimeLimitMinutes = timeLimitMinutes ?? null;
+  const timeLimitStartedAt = normalizedTimeLimitMinutes ? now : null;
+  const timeLimitEndsAt = normalizedTimeLimitMinutes
+    ? computeTimeLimitEndsAt(now, normalizedTimeLimitMinutes)
+    : null;
+  const watchSession = await createWatchSession(householdId, playlist.id, playlist.name, timeLimitEndsAt);
+
   if (existing) {
     await db
       .update(playbackSessions)
       .set({
         playlistId,
+        watchSessionId: watchSession.id,
         currentVideoId: currentVideo.id,
         currentIndex: normalizedStartIndex,
-        startedAt: new Date(),
-        updatedAt: new Date()
+        timeLimitMinutes: normalizedTimeLimitMinutes,
+        timeLimitStartedAt,
+        timeLimitEndsAt,
+        startedAt: now,
+        updatedAt: now
       })
       .where(eq(playbackSessions.householdId, householdId));
   } else {
     await db.insert(playbackSessions).values({
       householdId,
       playlistId,
+      watchSessionId: watchSession.id,
       currentVideoId: currentVideo.id,
-      currentIndex: normalizedStartIndex
+      currentIndex: normalizedStartIndex,
+      timeLimitMinutes: normalizedTimeLimitMinutes,
+      timeLimitStartedAt,
+      timeLimitEndsAt,
+      startedAt: now,
+      updatedAt: now
     });
   }
 
@@ -123,6 +171,10 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
 
   if (!session) {
     throw new HttpError("No active playlist is selected.", 404);
+  }
+
+  if (isTimeLimitExpired(session.timeLimitEndsAt)) {
+    throw new HttpError("The viewing time limit has ended.", 403);
   }
 
   const { playlist, videos } = await getPlayablePlaylist(householdId, session.playlistId);
@@ -150,10 +202,30 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
     })
     .where(eq(playbackSessions.householdId, householdId));
 
-  return buildPlaybackSession(playlist, videos, nextIndex, session.startedAt, new Date());
+  return buildPlaybackSession(
+    playlist,
+    videos,
+    nextIndex,
+    session.startedAt,
+    new Date(),
+    session.watchSessionId,
+    session.timeLimitMinutes,
+    session.timeLimitStartedAt,
+    session.timeLimitEndsAt
+  );
 }
 
 export async function clearPlaybackSession(householdId: string) {
   const db = getDb();
+  const [session] = await db
+    .select()
+    .from(playbackSessions)
+    .where(eq(playbackSessions.householdId, householdId))
+    .limit(1);
+
+  if (session?.watchSessionId) {
+    await closeWatchSession(householdId, session.watchSessionId);
+  }
+
   await db.delete(playbackSessions).where(eq(playbackSessions.householdId, householdId));
 }

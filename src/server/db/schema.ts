@@ -3,6 +3,7 @@ import {
   boolean,
   doublePrecision,
   integer,
+  index,
   pgTable,
   text,
   timestamp,
@@ -103,13 +104,60 @@ export const playbackSessions = pgTable(
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     householdId: uuid("household_id").notNull(),
     playlistId: uuid("playlist_id").notNull(),
+    watchSessionId: uuid("watch_session_id"),
     currentVideoId: uuid("current_video_id").notNull(),
     currentIndex: integer("current_index").notNull().default(0),
+    timeLimitMinutes: integer("time_limit_minutes"),
+    timeLimitStartedAt: timestamp("time_limit_started_at", { mode: "date" }),
+    timeLimitEndsAt: timestamp("time_limit_ends_at", { mode: "date" }),
     startedAt: timestamp("started_at", { mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull()
   },
   (table) => ({
     householdUnique: uniqueIndex("playback_sessions_household_unique").on(table.householdId)
+  })
+);
+
+export const watchSessions = pgTable(
+  "watch_sessions",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    householdId: uuid("household_id").notNull(),
+    playlistId: uuid("playlist_id").notNull(),
+    playlistName: varchar("playlist_name", { length: 80 }).notNull(),
+    timeLimitEndsAt: timestamp("time_limit_ends_at", { mode: "date" }),
+    startedAt: timestamp("started_at", { mode: "date" }).defaultNow().notNull(),
+    endedAt: timestamp("ended_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
+  },
+  (table) => ({
+    householdStartedAt: index("watch_sessions_household_started_at_idx").on(table.householdId, table.startedAt)
+  })
+);
+
+export const watchPlaybackIntervals = pgTable(
+  "watch_playback_intervals",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    watchSessionId: uuid("watch_session_id").notNull(),
+    householdId: uuid("household_id").notNull(),
+    playlistId: uuid("playlist_id").notNull(),
+    playlistName: varchar("playlist_name", { length: 80 }).notNull(),
+    playlistVideoId: uuid("playlist_video_id").notNull(),
+    youtubeVideoId: varchar("youtube_video_id", { length: 32 }).notNull(),
+    thumbnailUrl: varchar("thumbnail_url", { length: 512 }).notNull(),
+    startedAt: timestamp("started_at", { mode: "date" }).notNull(),
+    lastHeartbeatAt: timestamp("last_heartbeat_at", { mode: "date" }).notNull(),
+    endedAt: timestamp("ended_at", { mode: "date" }),
+    createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull()
+  },
+  (table) => ({
+    sessionActive: index("watch_playback_intervals_session_active_idx").on(table.watchSessionId, table.endedAt),
+    householdStartedAt: index("watch_playback_intervals_household_started_at_idx").on(
+      table.householdId,
+      table.startedAt
+    )
   })
 );
 

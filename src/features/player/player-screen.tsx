@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Home } from "lucide-react";
@@ -24,10 +24,24 @@ import {
   requestAppFullscreen,
   unlockOrientation
 } from "@/lib/fullscreen";
+import { getCountdownProgress, isTimeLimitExpired } from "@/lib/time-limit";
 import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
+import { CountdownPieTimer } from "@/features/player/countdown-pie-timer";
 import { PlaylistCarousel } from "@/features/player/playlist-carousel";
+import { TimeLimitGoodbyeScreen } from "@/features/player/time-limit-goodbye-screen";
 import { YoutubePlayer } from "@/features/player/youtube-player";
+
+type WatchTelemetryContext = {
+  watchSessionId: string | null;
+  playlistVideoId: string | null;
+  youtubeVideoId: string | null;
+  thumbnailUrl: string | null;
+};
+
+type PlayerPlaybackState = "playing" | "paused" | "ended";
+
+const WATCH_HEARTBEAT_INTERVAL_MS = 10_000;
 
 function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapResponse["playback"]>): BootstrapResponse {
   return {
@@ -59,8 +73,27 @@ export function PlayerScreen() {
     const optimisticRecord = readOptimisticPlaybackRecord();
     return optimisticRecord?.status === "pending";
   });
+  const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
   const [fullscreenSupported] = useState(() => isFullscreenSupported());
   const [isStandalone] = useState(() => isStandaloneDisplayMode());
+  const heartbeatTimerRef = useRef<number | null>(null);
+  const playerPlayingRef = useRef(false);
+  const telemetryActiveRef = useRef(false);
+  const telemetryContextRef = useRef<WatchTelemetryContext>({
+    watchSessionId: null,
+    playlistVideoId: null,
+    youtubeVideoId: null,
+    thumbnailUrl: null
+  });
+  const playback = bootstrap?.playback ?? null;
+  const currentVideo = playback ? playback.videos[playback.currentIndex] : null;
+  const timeLimitNow = new Date(timerNowMs);
+  const timeLimitExpired = playback
+    ? playback.timeLimitExpired || isTimeLimitExpired(playback.timeLimitEndsAt, timeLimitNow)
+    : false;
+  const countdownProgress = playback
+    ? getCountdownProgress(playback.timeLimitStartedAt, playback.timeLimitEndsAt, timeLimitNow)
+    : 1;
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -198,8 +231,190 @@ export function PlayerScreen() {
     };
   }, [isStandalone, orientationLockSupported]);
 
+  useEffect(() => {
+    if (!playback?.timeLimitEndsAt) {
+      return;
+    }
+
+    setTimerNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setTimerNowMs(Date.now());
+    }, 250);
+
+    return () => window.clearInterval(timer);
+  }, [playback?.timeLimitEndsAt]);
+
+  const clearHeartbeatTimer = useCallback(() => {
+    if (heartbeatTimerRef.current !== null) {
+      window.clearInterval(heartbeatTimerRef.current);
+      heartbeatTimerRef.current = null;
+    }
+  }, []);
+
+  const postWatchTelemetry = useCallback((path: string, payload: unknown, useBeacon = false) => {
+    const body = JSON.stringify(payload);
+
+    if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      const sent = navigator.sendBeacon(path, new Blob([body], { type: "application/json" }));
+      if (sent) {
+        return;
+      }
+    }
+
+    void fetch(path, {
+      body,
+      headers: {
+        "Content-Type": "application/json"
+      },
+      keepalive: useBeacon,
+      method: "POST"
+    }).catch(() => undefined);
+  }, []);
+
+  const getHeartbeatPayload = useCallback(() => {
+    const context = telemetryContextRef.current;
+
+    if (!context.watchSessionId || !context.playlistVideoId || !context.youtubeVideoId || !context.thumbnailUrl) {
+      return null;
+    }
+
+    return {
+      watchSessionId: context.watchSessionId,
+      playlistVideoId: context.playlistVideoId,
+      youtubeVideoId: context.youtubeVideoId,
+      thumbnailUrl: context.thumbnailUrl
+    };
+  }, []);
+
+  const sendWatchHeartbeat = useCallback(
+    (useBeacon = false) => {
+      const payload = getHeartbeatPayload();
+      if (!payload) {
+        return;
+      }
+
+      postWatchTelemetry("/api/watch/heartbeat", payload, useBeacon);
+    },
+    [getHeartbeatPayload, postWatchTelemetry]
+  );
+
+  const stopWatchTelemetry = useCallback(
+    (useBeacon = false) => {
+      clearHeartbeatTimer();
+      telemetryActiveRef.current = false;
+
+      const watchSessionId = telemetryContextRef.current.watchSessionId;
+      if (!watchSessionId) {
+        return;
+      }
+
+      postWatchTelemetry("/api/watch/stop", { watchSessionId }, useBeacon);
+    },
+    [clearHeartbeatTimer, postWatchTelemetry]
+  );
+
+  const startWatchTelemetry = useCallback(() => {
+    const payload = getHeartbeatPayload();
+    if (!payload || (typeof document !== "undefined" && document.visibilityState === "hidden")) {
+      return;
+    }
+
+    clearHeartbeatTimer();
+    telemetryActiveRef.current = true;
+    sendWatchHeartbeat();
+    heartbeatTimerRef.current = window.setInterval(() => {
+      sendWatchHeartbeat();
+    }, WATCH_HEARTBEAT_INTERVAL_MS);
+  }, [clearHeartbeatTimer, getHeartbeatPayload, sendWatchHeartbeat]);
+
+  useEffect(() => {
+    const previousContext = telemetryContextRef.current;
+    const nextContext = {
+      watchSessionId: playback?.watchSessionId ?? null,
+      playlistVideoId: currentVideo?.id ?? null,
+      youtubeVideoId: currentVideo?.youtubeVideoId ?? null,
+      thumbnailUrl: currentVideo?.thumbnailUrl ?? null
+    };
+    const contextChanged =
+      previousContext.watchSessionId !== nextContext.watchSessionId ||
+      previousContext.playlistVideoId !== nextContext.playlistVideoId;
+
+    if (contextChanged && telemetryActiveRef.current && previousContext.watchSessionId) {
+      postWatchTelemetry("/api/watch/stop", { watchSessionId: previousContext.watchSessionId }, true);
+      clearHeartbeatTimer();
+      telemetryActiveRef.current = false;
+    }
+
+    telemetryContextRef.current = nextContext;
+
+    if (playerPlayingRef.current) {
+      startWatchTelemetry();
+    }
+  }, [
+    clearHeartbeatTimer,
+    currentVideo?.id,
+    currentVideo?.thumbnailUrl,
+    currentVideo?.youtubeVideoId,
+    playback?.watchSessionId,
+    postWatchTelemetry,
+    startWatchTelemetry
+  ]);
+
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        stopWatchTelemetry(true);
+        return;
+      }
+
+      if (playerPlayingRef.current) {
+        startWatchTelemetry();
+      }
+    }
+
+    function handlePageHide() {
+      stopWatchTelemetry(true);
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    document.addEventListener("freeze", handlePageHide as EventListener);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("freeze", handlePageHide as EventListener);
+      stopWatchTelemetry(true);
+    };
+  }, [startWatchTelemetry, stopWatchTelemetry]);
+
+  function handlePlayerPlaybackStateChange(state: PlayerPlaybackState) {
+    if (state === "playing") {
+      playerPlayingRef.current = true;
+      startWatchTelemetry();
+      return;
+    }
+
+    playerPlayingRef.current = false;
+    stopWatchTelemetry();
+  }
+
+  useEffect(() => {
+    if (!timeLimitExpired) {
+      return;
+    }
+
+    playerPlayingRef.current = false;
+    setQueueOpen(false);
+    stopWatchTelemetry(true);
+  }, [stopWatchTelemetry, timeLimitExpired]);
+
   async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
     if (!bootstrap?.playback) {
+      return;
+    }
+
+    if (timeLimitExpired) {
       return;
     }
 
@@ -229,6 +444,8 @@ export function PlayerScreen() {
     };
 
     setError(null);
+    playerPlayingRef.current = false;
+    stopWatchTelemetry();
     setBootstrap((current) => (current ? { ...current, playback: optimisticPlayback } : current));
 
     try {
@@ -246,6 +463,7 @@ export function PlayerScreen() {
 
   async function exitChildMode() {
     try {
+      stopWatchTelemetry(true);
       if (orientationLockSupported && !isStandalone) {
         unlockOrientation();
       }
@@ -299,8 +517,38 @@ export function PlayerScreen() {
     );
   }
 
-  const playback = bootstrap.playback;
-  const currentVideo = playback.videos[playback.currentIndex];
+  if (!playback || !currentVideo) {
+    return null;
+  }
+
+  if (timeLimitExpired) {
+    return (
+      <main className="relative h-screen overflow-hidden bg-black text-white">
+        <PasscodeDialog
+          open={passcodeOpen}
+          title="Exit child mode"
+          description="Leaving the active playlist requires the parent passcode."
+          onClose={() => {
+            setPasscodeOpen(false);
+            setPendingExit(false);
+          }}
+          onUnlocked={async () => {
+            setPasscodeOpen(false);
+            if (pendingExit) {
+              setPendingExit(false);
+              await exitChildMode();
+            }
+          }}
+        />
+        <TimeLimitGoodbyeScreen
+          onExit={() => {
+            setPendingExit(true);
+            setPasscodeOpen(true);
+          }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="relative h-screen overflow-hidden bg-black text-white">
@@ -344,6 +592,7 @@ export function PlayerScreen() {
         }}
         onNext={() => navigatePlayback("next")}
         onOpenQueue={() => setQueueOpen(true)}
+        onPlaybackStateChange={handlePlayerPlaybackStateChange}
         onPrevious={() => navigatePlayback("previous")}
         onToggleFullscreen={() => {
           void toggleFullscreen();
@@ -352,6 +601,12 @@ export function PlayerScreen() {
         title={currentVideo.title}
         videoId={currentVideo.youtubeVideoId}
       />
+
+      {playback.timeLimitEndsAt ? (
+        <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
+          <CountdownPieTimer progress={countdownProgress} />
+        </div>
+      ) : null}
     </main>
   );
 }

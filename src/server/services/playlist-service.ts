@@ -5,6 +5,7 @@ import { toIsoString } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
 import { playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
+import { closeWatchSession } from "@/server/services/watch-stats-service";
 
 function mapPlaylistVideo(row: typeof playlistVideos.$inferSelect) {
   return {
@@ -132,6 +133,15 @@ export async function reorderPlaylists(householdId: string, orderedIds: string[]
 export async function deletePlaylist(householdId: string, playlistId: string) {
   await getPlaylistOwnedByHousehold(playlistId, householdId);
   const db = getDb();
+  const [activePlayback] = await db
+    .select()
+    .from(playbackSessions)
+    .where(and(eq(playbackSessions.householdId, householdId), eq(playbackSessions.playlistId, playlistId)))
+    .limit(1);
+
+  if (activePlayback?.watchSessionId) {
+    await closeWatchSession(householdId, activePlayback.watchSessionId);
+  }
 
   await db.transaction(async (tx) => {
     await tx.delete(playlistVideos).where(eq(playlistVideos.playlistId, playlistId));

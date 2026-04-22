@@ -17,6 +17,7 @@ type YoutubePlayerProps = {
   onPrevious: () => void | Promise<void>;
   onEnded: () => void | Promise<void>;
   onOpenQueue: () => void;
+  onPlaybackStateChange?: (state: "playing" | "paused" | "ended") => void;
   onExit: () => void;
   onToggleFullscreen: () => void;
 };
@@ -32,6 +33,7 @@ export function YoutubePlayer({
   onPrevious,
   onEnded,
   onOpenQueue,
+  onPlaybackStateChange,
   onExit,
   onToggleFullscreen
 }: YoutubePlayerProps) {
@@ -50,6 +52,9 @@ export function YoutubePlayer({
   const hasHandledInitialPlaybackRef = useRef(false);
   const handleEnded = useEffectEvent(() => {
     void onEnded();
+  });
+  const handlePlaybackStateChange = useEffectEvent((state: "playing" | "paused" | "ended") => {
+    onPlaybackStateChange?.(state);
   });
   const iframeSrc = buildYoutubeEmbedUrl(videoId, {
     autoplay: 1,
@@ -133,6 +138,7 @@ export function YoutubePlayer({
               setIsPlaying(playing);
 
               if (state === playerState.PLAYING) {
+                handlePlaybackStateChange("playing");
                 if (!hasHandledInitialPlaybackRef.current) {
                   hasHandledInitialPlaybackRef.current = true;
                 } else {
@@ -140,11 +146,13 @@ export function YoutubePlayer({
                 }
                 scheduleHideControls();
               } else if (state === playerState.PAUSED) {
+                handlePlaybackStateChange("paused");
                 clearHideControlsTimer();
                 showControls();
               }
 
               if (state === playerState.ENDED) {
+                handlePlaybackStateChange("ended");
                 handleEnded();
               }
             }
