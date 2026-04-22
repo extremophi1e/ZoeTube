@@ -3,6 +3,8 @@ import { z } from "zod";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, MIN_CUSTOM_TIME_LIMIT_MINUTES } from "@/lib/time-limit";
 
 export const themePreferenceSchema = z.enum(["pink", "blue"]);
+export const timeLimitEndBehaviorSchema = z.enum(["sound", "screen", "sound_screen", "nothing"]);
+export const timeLimitSoundRepeatSecondsSchema = z.number().int().min(0).max(3600);
 export const resetTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 export const playlistVideoSchema = z.object({
@@ -69,6 +71,8 @@ export const bootstrapResponseSchema = z.object({
   householdName: z.string().nullable(),
   passcode: passcodeStatusSchema,
   theme: themePreferenceSchema,
+  timeLimitEndBehavior: timeLimitEndBehaviorSchema,
+  timeLimitSoundRepeatSeconds: timeLimitSoundRepeatSecondsSchema,
   playback: playbackSessionSchema.nullable()
 });
 
@@ -204,11 +208,15 @@ export const settingsResponseSchema = z.object({
   childName: z.string().min(1),
   email: z.string().email(),
   theme: themePreferenceSchema,
+  timeLimitEndBehavior: timeLimitEndBehaviorSchema,
+  timeLimitSoundRepeatSeconds: timeLimitSoundRepeatSecondsSchema,
   dailyWatch: dailyWatchStatusSchema
 });
 
 export const patchProfileSettingsPayloadSchema = z.object({
   childName: z.string().trim().min(2).max(80).optional(),
+  timeLimitEndBehavior: timeLimitEndBehaviorSchema.optional(),
+  timeLimitSoundRepeatSeconds: timeLimitSoundRepeatSecondsSchema.optional(),
   theme: themePreferenceSchema.optional()
 });
 
@@ -245,5 +253,6 @@ export type WatchStopPayload = z.infer<typeof watchStopPayloadSchema>;
 export type WatchStatsDay = z.infer<typeof watchStatsDaySchema>;
 export type WatchStatsResponse = z.infer<typeof watchStatsResponseSchema>;
 export type ThemePreference = z.infer<typeof themePreferenceSchema>;
+export type TimeLimitEndBehavior = z.infer<typeof timeLimitEndBehaviorSchema>;
 export type DailyWatchStatus = z.infer<typeof dailyWatchStatusSchema>;
 export type SettingsResponse = z.infer<typeof settingsResponseSchema>;

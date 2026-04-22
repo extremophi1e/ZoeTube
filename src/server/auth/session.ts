@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { and, eq } from "drizzle-orm";
 
-import type { ThemePreference } from "@/lib/contracts/zoetube";
+import type { ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 import { env } from "@/server/config/env";
 import { getDb } from "@/server/db/client";
 import { authSessions, households, parentUsers, passcodeUnlockSessions } from "@/server/db/schema";
@@ -25,6 +25,8 @@ export type AuthContext = {
   parentUserId: string;
   email: string;
   theme: ThemePreference;
+  timeLimitEndBehavior: TimeLimitEndBehavior;
+  timeLimitSoundRepeatSeconds: number;
 };
 
 async function deleteSessionRecord(table: typeof authSessions | typeof passcodeUnlockSessions, token: string) {
@@ -77,6 +79,8 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
       householdName: households.name,
       childName: households.childName,
       theme: parentUsers.themePreference,
+      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior,
+      timeLimitSoundRepeatSeconds: parentUsers.timeLimitSoundRepeatSeconds,
       expiresAt: authSessions.expiresAt
     })
     .from(authSessions)
@@ -100,7 +104,14 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
     childName: record.childName,
     parentUserId: record.parentUserId,
     email: record.email,
-    theme: record.theme === "blue" ? "blue" : "pink"
+    theme: record.theme === "blue" ? "blue" : "pink",
+    timeLimitEndBehavior:
+      record.timeLimitEndBehavior === "sound" ||
+      record.timeLimitEndBehavior === "sound_screen" ||
+      record.timeLimitEndBehavior === "nothing"
+        ? record.timeLimitEndBehavior
+        : "screen",
+    timeLimitSoundRepeatSeconds: record.timeLimitSoundRepeatSeconds
   };
 }
 

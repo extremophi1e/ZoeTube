@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Sea
 
 import { apiRequest } from "@/lib/client-api";
 import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
+import { primeGoodbyeSound, shouldPlayTimeLimitSound } from "@/lib/client-sound";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, TIME_LIMIT_PRESET_MINUTES } from "@/lib/time-limit";
 import {
   buildOptimisticPlaybackSession,
@@ -898,6 +899,9 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     closePlaylistStartSheet();
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
+    if (shouldPlayTimeLimitSound(bootstrap.timeLimitEndBehavior)) {
+      void primeGoodbyeSound();
+    }
     if (!isStandaloneDisplayMode()) {
       writePendingChildFullscreenRequest();
       void requestAppFullscreen().catch(() => undefined);
@@ -969,35 +973,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       setBusyAction(null);
     }
   }
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(() => {
-    // 1. Initialize the audio object
-    audioRef.current = new Audio('/assets/goodbye-sound.mp3');
-
-    const unlockAudio = async (): Promise<void> => {
-      if (!audioRef.current) return;
-
-      try {
-        // 2. Play and immediately pause to "prime" the browser
-        await audioRef.current.play();
-        audioRef.current.pause();
-        audioRef.current.currentTime = 0;
-        
-        // 3. Cleanup: remove listener after first successful interaction
-        window.removeEventListener('click', unlockAudio);
-      } catch (error) {
-        console.error("Audio unlock failed:", error);
-      }
-    };
-
-    window.addEventListener('click', unlockAudio);
-
-    return () => {
-      window.removeEventListener('click', unlockAudio);
-    };
-  }, []);
 
   return (
     <section className="grid w-full box-border gap-6 px-3 pb-10 pt-5 sm:px-4 md:px-6">

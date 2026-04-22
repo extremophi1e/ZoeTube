@@ -6,9 +6,9 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, LoaderCircle } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
-import type { SettingsResponse, ThemePreference } from "@/lib/contracts/zoetube";
+import type { SettingsResponse, ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 
-type BusyAction = "daily" | "email" | "password" | "profile" | "theme" | null;
+type BusyAction = "daily" | "email" | "end-behavior" | "password" | "profile" | "theme" | null;
 
 function getBrowserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -32,6 +32,30 @@ function formatDuration(seconds: number) {
   return `${sign}${remainingSeconds}s`;
 }
 
+function timeLimitBehaviorFromOptions(playSound: boolean, showScreen: boolean): TimeLimitEndBehavior {
+  if (playSound && showScreen) {
+    return "sound_screen";
+  }
+
+  if (playSound) {
+    return "sound";
+  }
+
+  if (showScreen) {
+    return "screen";
+  }
+
+  return "nothing";
+}
+
+function timeLimitBehaviorHasSound(behavior: TimeLimitEndBehavior) {
+  return behavior === "sound" || behavior === "sound_screen";
+}
+
+function timeLimitBehaviorShowsScreen(behavior: TimeLimitEndBehavior) {
+  return behavior === "screen" || behavior === "sound_screen";
+}
+
 export function SettingsScreen() {
   const router = useRouter();
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
@@ -39,6 +63,8 @@ export function SettingsScreen() {
   const [dailyEnabled, setDailyEnabled] = useState(true);
   const [dailyLimitMinutes, setDailyLimitMinutes] = useState("60");
   const [dailyResetTime, setDailyResetTime] = useState("00:00");
+  const [timeLimitEndBehavior, setTimeLimitEndBehavior] = useState<TimeLimitEndBehavior>("screen");
+  const [timeLimitSoundRepeatSeconds, setTimeLimitSoundRepeatSeconds] = useState("0");
   const [emailDraft, setEmailDraft] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
   const [currentPasswordForChange, setCurrentPasswordForChange] = useState("");
@@ -55,6 +81,8 @@ export function SettingsScreen() {
       setDailyEnabled(nextSettings.dailyWatch.enabled);
       setDailyLimitMinutes(String(nextSettings.dailyWatch.limitMinutes));
       setDailyResetTime(nextSettings.dailyWatch.resetTime);
+      setTimeLimitEndBehavior(nextSettings.timeLimitEndBehavior);
+      setTimeLimitSoundRepeatSeconds(String(nextSettings.timeLimitSoundRepeatSeconds));
       setEmailDraft(nextSettings.email);
     });
     document.documentElement.dataset.theme = nextSettings.theme;
@@ -176,6 +204,70 @@ export function SettingsScreen() {
       "daily",
       "Daily watch limit updated."
     );
+  }
+
+  async function saveTimeLimitEndBehavior(nextBehavior: TimeLimitEndBehavior) {
+    if (!settings || settings.timeLimitEndBehavior === nextBehavior) {
+      setTimeLimitEndBehavior(nextBehavior);
+      return;
+    }
+
+    const previousSettings = settings;
+    setTimeLimitEndBehavior(nextBehavior);
+    setSettings({
+      ...settings,
+      timeLimitEndBehavior: nextBehavior
+    });
+    setBusyAction("end-behavior");
+    setError(null);
+
+    try {
+      const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ timeLimitEndBehavior: nextBehavior })
+      });
+      applySettings(response);
+    } catch (actionError) {
+      setSettings(previousSettings);
+      setTimeLimitEndBehavior(previousSettings.timeLimitEndBehavior);
+      setError(actionError instanceof Error ? actionError.message : "Unable to save settings.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function saveTimeLimitSoundRepeatSeconds() {
+    if (!settings) {
+      return;
+    }
+
+    const seconds = Number(timeLimitSoundRepeatSeconds);
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 3600) {
+      setError("Repeat sound must be a whole number from 0 to 3600 seconds.");
+      return;
+    }
+
+    const previousSettings = settings;
+    setSettings({
+      ...settings,
+      timeLimitSoundRepeatSeconds: seconds
+    });
+    setBusyAction("end-behavior");
+    setError(null);
+
+    try {
+      const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ timeLimitSoundRepeatSeconds: seconds })
+      });
+      applySettings(response);
+    } catch (actionError) {
+      setSettings(previousSettings);
+      setTimeLimitSoundRepeatSeconds(String(previousSettings.timeLimitSoundRepeatSeconds));
+      setError(actionError instanceof Error ? actionError.message : "Unable to save settings.");
+    } finally {
+      setBusyAction(null);
+    }
   }
 
   async function saveEmail() {
@@ -327,6 +419,71 @@ export function SettingsScreen() {
                 {busyAction === "daily" ? <LoaderCircle className="size-4 animate-spin" /> : null}
                 Save daily limit
               </button>
+            </section>
+
+            <section className="panel">
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">When time is done</p>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                {[
+                  {
+                    checked: timeLimitBehaviorHasSound(timeLimitEndBehavior),
+                    label: "Play sound",
+                    nextBehavior: (checked: boolean) =>
+                      timeLimitBehaviorFromOptions(checked, timeLimitBehaviorShowsScreen(timeLimitEndBehavior))
+                  },
+                  {
+                    checked: timeLimitBehaviorShowsScreen(timeLimitEndBehavior),
+                    label: "Show playback is over screen",
+                    nextBehavior: (checked: boolean) =>
+                      timeLimitBehaviorFromOptions(timeLimitBehaviorHasSound(timeLimitEndBehavior), checked)
+                  }
+                ].map((option) => (
+                  <button
+                    className={`rounded-[1.5rem] border px-4 py-4 text-left font-semibold transition hover:-translate-y-0.5 ${
+                      option.checked
+                        ? "border-[var(--color-sun)] bg-[color:color-mix(in_oklab,var(--color-sun)_12%,white)] ring-2 ring-[color:color-mix(in_oklab,var(--color-sun)_22%,white)]"
+                        : "border-white/70 bg-white/70 text-[var(--color-ink)]"
+                    }`}
+                    disabled={busyAction === "end-behavior"}
+                    key={option.label}
+                    onClick={() => void saveTimeLimitEndBehavior(option.nextBehavior(!option.checked))}
+                    type="button"
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {timeLimitBehaviorHasSound(timeLimitEndBehavior) ? (
+                <div className="mt-5 grid gap-4 rounded-[1.5rem] border border-white/70 bg-white/70 p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <label className="grid gap-2">
+                    <span className="text-sm font-medium text-[var(--color-ink)]">Repeat sound every seconds</span>
+                    <input
+                      className="field"
+                      inputMode="numeric"
+                      min={0}
+                      onChange={(event) => setTimeLimitSoundRepeatSeconds(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void saveTimeLimitSoundRepeatSeconds();
+                        }
+                      }}
+                      type="number"
+                      value={timeLimitSoundRepeatSeconds}
+                    />
+                    <span className="text-xs text-[var(--color-ink-soft)]">Use 0 to play the sound only once.</span>
+                  </label>
+                  <button
+                    className="button-primary"
+                    disabled={busyAction === "end-behavior"}
+                    onClick={() => void saveTimeLimitSoundRepeatSeconds()}
+                    type="button"
+                  >
+                    {busyAction === "end-behavior" ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                    Save repeat
+                  </button>
+                </div>
+              ) : null}
             </section>
 
             <section className="panel">

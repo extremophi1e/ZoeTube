@@ -1,0 +1,1 @@
+ALTER TABLE "watch_sessions" ADD COLUMN "time_limit_enforced" boolean DEFAULT true NOT NULL;

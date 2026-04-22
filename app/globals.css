@@ -75,6 +75,21 @@ button:disabled,
   transform-origin: 70% 70%;
 }
 
+.countdown-timer-expired {
+  animation: zoetube-countdown-flash 0.95s ease-in-out infinite;
+}
+
+@keyframes zoetube-countdown-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.22;
+  }
+}
+
 @keyframes zoetube-wave {
   0%,
   100% {

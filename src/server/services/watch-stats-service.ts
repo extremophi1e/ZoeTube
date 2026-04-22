@@ -17,6 +17,7 @@ type CreateWatchSessionOptions = {
   dailyLimitWindowStartedAt?: Date | null;
   requestedTimeLimitMinutes?: number | null;
   timeLimitEndsAt?: Date | null;
+  timeLimitEnforced?: boolean;
   timeLimitSeconds?: number | null;
 };
 
@@ -143,6 +144,10 @@ function getEffectiveIntervalEnd(interval: WatchInterval, now: Date, hardCapAt: 
   );
 }
 
+function getTimeLimitHardCap(session: Pick<WatchSession, "timeLimitEndsAt" | "timeLimitEnforced">) {
+  return session.timeLimitEnforced ? session.timeLimitEndsAt : null;
+}
+
 async function getWatchSession(householdId: string, watchSessionId: string) {
   const db = getDb();
   const [session] = await db
@@ -193,6 +198,7 @@ export async function createWatchSession(
       requestedTimeLimitMinutes: options.requestedTimeLimitMinutes ?? null,
       timeLimitSeconds: options.timeLimitSeconds ?? null,
       timeLimitEndsAt: options.timeLimitEndsAt ?? null,
+      timeLimitEnforced: options.timeLimitEnforced ?? true,
       dailyLimitOverride: options.dailyLimitOverride ?? false,
       dailyLimitWindowStartedAt: options.dailyLimitWindowStartedAt ?? null,
       dailyLimitWindowEndsAt: options.dailyLimitWindowEndsAt ?? null,
@@ -220,7 +226,7 @@ export async function closeWatchSession(householdId: string, watchSessionId: str
       await tx
         .update(watchPlaybackIntervals)
         .set({
-          endedAt: getEffectiveIntervalEnd(activeInterval, now, session.timeLimitEndsAt),
+          endedAt: getEffectiveIntervalEnd(activeInterval, now, getTimeLimitHardCap(session)),
           updatedAt: now
         })
         .where(eq(watchPlaybackIntervals.id, activeInterval.id));
@@ -240,7 +246,9 @@ export async function recordWatchHeartbeat(householdId: string, payload: WatchHe
   const session = await getWatchSession(householdId, payload.watchSessionId);
   const now = new Date();
 
-  if (session.endedAt || (session.timeLimitEndsAt && session.timeLimitEndsAt.getTime() <= now.getTime())) {
+  const timeLimitHardCap = getTimeLimitHardCap(session);
+
+  if (session.endedAt || (timeLimitHardCap && timeLimitHardCap.getTime() <= now.getTime())) {
     return { tracked: false };
   }
 
@@ -270,7 +278,7 @@ export async function recordWatchHeartbeat(householdId: string, payload: WatchHe
       await tx
         .update(watchPlaybackIntervals)
         .set({
-          endedAt: getEffectiveIntervalEnd(activeInterval, now, session.timeLimitEndsAt),
+          endedAt: getEffectiveIntervalEnd(activeInterval, now, timeLimitHardCap),
           updatedAt: now
         })
         .where(eq(watchPlaybackIntervals.id, activeInterval.id));
@@ -306,7 +314,7 @@ export async function stopWatchHeartbeat(householdId: string, payload: WatchStop
   await db
     .update(watchPlaybackIntervals)
     .set({
-      endedAt: getEffectiveIntervalEnd(activeInterval, now, session.timeLimitEndsAt),
+      endedAt: getEffectiveIntervalEnd(activeInterval, now, getTimeLimitHardCap(session)),
       updatedAt: now
     })
     .where(eq(watchPlaybackIntervals.id, activeInterval.id));
@@ -398,7 +406,7 @@ export async function getWatchStats(householdId: string, requestedTimeZone: stri
 
   for (const interval of intervalRows) {
     const session = sessionsById.get(interval.watchSessionId);
-    addIntervalToDays(days, interval, now, timeZone, session?.timeLimitEndsAt ?? null);
+    addIntervalToDays(days, interval, now, timeZone, session ? getTimeLimitHardCap(session) : null);
   }
 
   return {

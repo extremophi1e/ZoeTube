@@ -16,8 +16,7 @@ async function fetchJson<T>(url: URL) {
   });
 
   if (!response.ok) {
-    const message = await response.text();
-    throw new HttpError(`External API request failed: ${message}`, 502);
+    throw new HttpError("External API request failed.", 502);
   }
 
   return response.json() as Promise<T>;

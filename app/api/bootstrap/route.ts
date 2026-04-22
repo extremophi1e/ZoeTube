@@ -19,6 +19,8 @@ export async function GET() {
           expiresAt: null
         },
         theme: "pink",
+        timeLimitEndBehavior: "screen",
+        timeLimitSoundRepeatSeconds: 0,
         playback: null
       });
     }
@@ -30,6 +32,8 @@ export async function GET() {
       householdName: auth.householdName,
       passcode: await getPasscodeStatus(auth.parentUserId),
       theme: auth.theme,
+      timeLimitEndBehavior: auth.timeLimitEndBehavior,
+      timeLimitSoundRepeatSeconds: auth.timeLimitSoundRepeatSeconds,
       playback: await getPlaybackSession(auth.householdId)
     });
   } catch (error) {

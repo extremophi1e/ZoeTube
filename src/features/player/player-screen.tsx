@@ -24,7 +24,9 @@ import {
   requestAppFullscreen,
   unlockOrientation
 } from "@/lib/fullscreen";
+import { playGoodbyeSound, stopGoodbyeSound } from "@/lib/client-sound";
 import { getCountdownProgress, isTimeLimitExpired } from "@/lib/time-limit";
+import { timeLimitBehaviorPlaysSound, timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
 import { CountdownPieTimer } from "@/features/player/countdown-pie-timer";
@@ -54,6 +56,8 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
       unlocked: false
     },
     theme: "pink",
+    timeLimitEndBehavior: "screen",
+    timeLimitSoundRepeatSeconds: 0,
     playback
   };
 }
@@ -78,8 +82,10 @@ export function PlayerScreen() {
   const [fullscreenSupported] = useState(() => isFullscreenSupported());
   const [isStandalone] = useState(() => isStandaloneDisplayMode());
   const heartbeatTimerRef = useRef<number | null>(null);
+  const soundRepeatTimerRef = useRef<number | null>(null);
   const playerPlayingRef = useRef(false);
   const telemetryActiveRef = useRef(false);
+  const playedTimeLimitSoundKeyRef = useRef<string | null>(null);
   const telemetryContextRef = useRef<WatchTelemetryContext>({
     watchSessionId: null,
     playlistVideoId: null,
@@ -88,10 +94,16 @@ export function PlayerScreen() {
   });
   const playback = bootstrap?.playback ?? null;
   const currentVideo = playback ? playback.videos[playback.currentIndex] : null;
+  const timeLimitEndBehavior = bootstrap?.timeLimitEndBehavior ?? "screen";
+  const timeLimitSoundRepeatSeconds = bootstrap?.timeLimitSoundRepeatSeconds ?? 0;
   const timeLimitNow = new Date(timerNowMs);
   const timeLimitExpired = playback
     ? playback.timeLimitExpired || isTimeLimitExpired(playback.timeLimitEndsAt, timeLimitNow)
     : false;
+  const timeLimitScreenActive = timeLimitExpired && timeLimitBehaviorShowsScreen(timeLimitEndBehavior);
+  const timeLimitSoundKey = playback?.timeLimitEndsAt
+    ? `${playback.watchSessionId ?? playback.startedAt}:${playback.timeLimitEndsAt}`
+    : null;
   const countdownProgress = playback
     ? getCountdownProgress(playback.timeLimitStartedAt, playback.timeLimitEndsAt, timeLimitNow)
     : 1;
@@ -405,21 +417,55 @@ export function PlayerScreen() {
   }
 
   useEffect(() => {
-    if (!timeLimitExpired) {
+    if (!timeLimitExpired || !timeLimitSoundKey || !timeLimitBehaviorPlaysSound(timeLimitEndBehavior)) {
+      return;
+    }
+
+    if (playedTimeLimitSoundKeyRef.current !== timeLimitSoundKey) {
+      playedTimeLimitSoundKeyRef.current = timeLimitSoundKey;
+      playGoodbyeSound();
+    }
+
+    if (timeLimitSoundRepeatSeconds > 0) {
+      soundRepeatTimerRef.current = window.setInterval(() => {
+        playGoodbyeSound();
+      }, timeLimitSoundRepeatSeconds * 1000);
+    }
+
+    return () => {
+      if (soundRepeatTimerRef.current !== null) {
+        window.clearInterval(soundRepeatTimerRef.current);
+        soundRepeatTimerRef.current = null;
+      }
+    };
+  }, [timeLimitEndBehavior, timeLimitExpired, timeLimitSoundKey, timeLimitSoundRepeatSeconds]);
+
+  useEffect(() => {
+    return () => {
+      if (soundRepeatTimerRef.current !== null) {
+        window.clearInterval(soundRepeatTimerRef.current);
+        soundRepeatTimerRef.current = null;
+      }
+      stopGoodbyeSound();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!timeLimitScreenActive) {
       return;
     }
 
     playerPlayingRef.current = false;
     setQueueOpen(false);
     stopWatchTelemetry(true);
-  }, [stopWatchTelemetry, timeLimitExpired]);
+  }, [stopWatchTelemetry, timeLimitScreenActive]);
 
   async function navigatePlayback(direction: "next" | "previous" | "jump", targetIndex?: number) {
     if (!bootstrap?.playback) {
       return;
     }
 
-    if (timeLimitExpired) {
+    if (timeLimitScreenActive) {
       return;
     }
 
@@ -526,7 +572,7 @@ export function PlayerScreen() {
     return null;
   }
 
-  if (timeLimitExpired) {
+  if (timeLimitScreenActive) {
     return (
       <main className="relative h-screen overflow-hidden bg-black text-white">
         <PasscodeDialog
@@ -551,6 +597,11 @@ export function PlayerScreen() {
             setPasscodeOpen(true);
           }}
         />
+        {playback.timeLimitEndsAt ? (
+          <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
+            <CountdownPieTimer expired progress={0} />
+          </div>
+        ) : null}
       </main>
     );
   }
@@ -609,7 +660,7 @@ export function PlayerScreen() {
 
       {playback.timeLimitEndsAt ? (
         <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
-          <CountdownPieTimer progress={countdownProgress} />
+          <CountdownPieTimer expired={timeLimitExpired} progress={timeLimitExpired ? 0 : countdownProgress} />
         </div>
       ) : null}
     </main>

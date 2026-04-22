@@ -2,9 +2,10 @@ import { and, eq } from "drizzle-orm";
 
 import type { NavigatePlaybackPayload, PlaybackSession } from "@/lib/contracts/zoetube";
 import { computeTimeLimitEndsAtFromSeconds, isTimeLimitExpired } from "@/lib/time-limit";
+import { timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
-import { parentUsers, playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
+import { parentUsers, playbackSessions, playlists, playlistVideos, watchSessions } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import {
   getDailyWatchStatus,
@@ -160,7 +161,8 @@ export async function selectPlaylistForPlayback(
       dailyWatchLimitEnabled: parentUsers.dailyWatchLimitEnabled,
       dailyWatchLimitMinutes: parentUsers.dailyWatchLimitMinutes,
       dailyWatchResetTime: parentUsers.dailyWatchResetTime,
-      dailyWatchResetTimezone: parentUsers.dailyWatchResetTimezone
+      dailyWatchResetTimezone: parentUsers.dailyWatchResetTimezone,
+      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior
     })
     .from(parentUsers)
     .where(and(eq(parentUsers.id, parentUserId), eq(parentUsers.householdId, householdId)))
@@ -208,6 +210,7 @@ export async function selectPlaylistForPlayback(
     requestedTimeLimitMinutes,
     timeLimitSeconds: effectiveTimeLimitSeconds,
     timeLimitEndsAt,
+    timeLimitEnforced: timeLimitBehaviorShowsScreen(settings.timeLimitEndBehavior),
     dailyLimitOverride,
     dailyLimitWindowStartedAt: dailyWatchStatus.windowStartedAt,
     dailyLimitWindowEndsAt: dailyWatchStatus.windowEndsAt
@@ -268,7 +271,20 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
     throw new HttpError("No active playlist is selected.", 404);
   }
 
-  if (isTimeLimitExpired(session.timeLimitEndsAt)) {
+  let timeLimitEnforced = true;
+  if (session.watchSessionId) {
+    const [watchSession] = await db
+      .select({
+        timeLimitEnforced: watchSessions.timeLimitEnforced
+      })
+      .from(watchSessions)
+      .where(and(eq(watchSessions.id, session.watchSessionId), eq(watchSessions.householdId, householdId)))
+      .limit(1);
+
+    timeLimitEnforced = watchSession?.timeLimitEnforced ?? true;
+  }
+
+  if (timeLimitEnforced && isTimeLimitExpired(session.timeLimitEndsAt)) {
     throw new HttpError("The viewing time limit has ended.", 403);
   }
 

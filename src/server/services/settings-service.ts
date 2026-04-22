@@ -1,7 +1,7 @@
 import { and, eq, ne } from "drizzle-orm";
 
 import type { AuthContext } from "@/server/auth/session";
-import type { ThemePreference, SettingsResponse } from "@/lib/contracts/zoetube";
+import type { ThemePreference, SettingsResponse, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 import { hashSecret, verifySecret } from "@/server/auth/security";
 import { getDb } from "@/server/db/client";
 import { households, parentUsers } from "@/server/db/schema";
@@ -11,6 +11,8 @@ import { toIsoString } from "@/lib/utils";
 
 type ProfileSettingsPayload = {
   childName?: string;
+  timeLimitEndBehavior?: TimeLimitEndBehavior;
+  timeLimitSoundRepeatSeconds?: number;
   theme?: ThemePreference;
 };
 
@@ -35,6 +37,8 @@ type SettingsRow = {
   childName: string;
   email: string;
   passwordHash: string;
+  timeLimitEndBehavior: string;
+  timeLimitSoundRepeatSeconds: number;
   theme: string;
   dailyWatchLimitEnabled: boolean;
   dailyWatchLimitMinutes: number;
@@ -49,6 +53,8 @@ async function getSettingsRow(auth: AuthContext) {
       childName: households.childName,
       email: parentUsers.email,
       passwordHash: parentUsers.passwordHash,
+      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior,
+      timeLimitSoundRepeatSeconds: parentUsers.timeLimitSoundRepeatSeconds,
       theme: parentUsers.themePreference,
       dailyWatchLimitEnabled: parentUsers.dailyWatchLimitEnabled,
       dailyWatchLimitMinutes: parentUsers.dailyWatchLimitMinutes,
@@ -71,6 +77,10 @@ function normalizeTheme(theme: string): ThemePreference {
   return theme === "blue" ? "blue" : "pink";
 }
 
+function normalizeTimeLimitEndBehavior(behavior: string): TimeLimitEndBehavior {
+  return behavior === "sound" || behavior === "sound_screen" || behavior === "nothing" ? behavior : "screen";
+}
+
 function serializeSettingsResponse(
   row: SettingsRow,
   dailyWatch: Awaited<ReturnType<typeof getDailyWatchStatus>>
@@ -79,6 +89,8 @@ function serializeSettingsResponse(
     childName: row.childName,
     email: row.email,
     theme: normalizeTheme(row.theme),
+    timeLimitEndBehavior: normalizeTimeLimitEndBehavior(row.timeLimitEndBehavior),
+    timeLimitSoundRepeatSeconds: row.timeLimitSoundRepeatSeconds,
     dailyWatch: {
       enabled: dailyWatch.enabled,
       limitMinutes: dailyWatch.limitMinutes,
@@ -150,6 +162,26 @@ export async function updateProfileSettings(auth: AuthContext, payload: ProfileS
         .update(parentUsers)
         .set({
           themePreference: payload.theme,
+          updatedAt: now
+        })
+        .where(eq(parentUsers.id, auth.parentUserId));
+    }
+
+    if (payload.timeLimitEndBehavior) {
+      await tx
+        .update(parentUsers)
+        .set({
+          timeLimitEndBehavior: payload.timeLimitEndBehavior,
+          updatedAt: now
+        })
+        .where(eq(parentUsers.id, auth.parentUserId));
+    }
+
+    if (payload.timeLimitSoundRepeatSeconds !== undefined) {
+      await tx
+        .update(parentUsers)
+        .set({
+          timeLimitSoundRepeatSeconds: payload.timeLimitSoundRepeatSeconds,
           updatedAt: now
         })
         .where(eq(parentUsers.id, auth.parentUserId));

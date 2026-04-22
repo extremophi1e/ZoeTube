@@ -43,13 +43,10 @@ export function handleRouteError(error: unknown) {
     );
   }
 
-  const message =
-    error instanceof Error ? error.message : "Unexpected server error. Check your environment configuration.";
-
   return NextResponse.json(
     {
       ok: false,
-      error: message
+      error: "Unexpected server error."
     },
     { status: 500 }
   );

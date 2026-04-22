@@ -11,4 +11,12 @@ describe("CountdownPieTimer", () => {
       background: "conic-gradient(#ef4444 0deg 180deg, #ffffff 180deg 360deg)"
     });
   });
+
+  it("flashes when expired", () => {
+    render(<CountdownPieTimer expired progress={0} />);
+
+    expect(screen.getByRole("timer", { name: /viewing time remaining/i })).toHaveClass(
+      "countdown-timer-expired"
+    );
+  });
 });

@@ -358,10 +358,10 @@ export function YoutubePlayer({
                 </button>
               ) : null}
 
-              <div className="ml-auto flex min-w-[130px] items-center gap-2 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-white">
+              <div className="ml-auto flex min-w-[65px] items-center gap-2 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-white">
                 <Volume2 className="size-3.5 shrink-0" />
                 <input
-                  className="w-full accent-[var(--color-teal)]"
+                  className="w-8 accent-[var(--color-teal)]"
                   max={100}
                   min={0}
                   onChange={(event) => {

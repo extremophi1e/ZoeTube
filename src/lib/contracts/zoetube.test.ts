@@ -11,12 +11,32 @@ describe("settings contracts", () => {
     expect(
       patchProfileSettingsPayloadSchema.parse({
         childName: "Zoe",
+        timeLimitEndBehavior: "sound_screen",
+        timeLimitSoundRepeatSeconds: 30,
         theme: "blue"
       })
     ).toEqual({
       childName: "Zoe",
+      timeLimitEndBehavior: "sound_screen",
+      timeLimitSoundRepeatSeconds: 30,
       theme: "blue"
     });
+  });
+
+  it("validates repeat-sound seconds", () => {
+    expect(
+      patchProfileSettingsPayloadSchema.parse({
+        timeLimitSoundRepeatSeconds: 0
+      })
+    ).toEqual({
+      timeLimitSoundRepeatSeconds: 0
+    });
+
+    expect(() =>
+      patchProfileSettingsPayloadSchema.parse({
+        timeLimitSoundRepeatSeconds: -1
+      })
+    ).toThrow();
   });
 
   it("validates daily watch limit fields", () => {

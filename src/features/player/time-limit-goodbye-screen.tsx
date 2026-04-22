@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { X } from "lucide-react";
 
 type TimeLimitGoodbyeScreenProps = {
@@ -8,14 +7,6 @@ type TimeLimitGoodbyeScreenProps = {
 };
 
 export function TimeLimitGoodbyeScreen({ onExit }: TimeLimitGoodbyeScreenProps) {
-  useEffect(() => {
-    const audio = new Audio('/assets/goodbye-sound.mp3');
-    
-    audio.play().catch(error => {
-      console.log("Autoplay was prevented. User interaction required:", error);
-    });
-  }, []);
-
   return (
     <div className="relative grid h-screen place-items-center overflow-hidden bg-[linear-gradient(135deg,#fff5fb_0%,#ffe7f4_45%,#e6fff8_100%)] px-6 text-center text-[var(--color-ink)]">
       <button
@@ -33,7 +24,7 @@ export function TimeLimitGoodbyeScreen({ onExit }: TimeLimitGoodbyeScreenProps) 
       <section className="relative mx-auto max-w-xl rounded-[2.5rem] border border-white/70 bg-white/70 px-7 py-10 shadow-[0_24px_70px_rgba(74,41,95,0.16)] backdrop-blur-md">
         <div className="mx-auto grid size-36 place-items-center rounded-full bg-[rgba(255,115,184,0.16)] text-8xl shadow-inner">
           <span aria-hidden="true" className="wave-hand block">
-            👋
+            {"\u{1F44B}"}
           </span>
         </div>
         <h1 className="mt-4 font-display text-5xl leading-tight sm:text-6xl">Bye for now!</h1>

@@ -33,6 +33,8 @@ const settings: SettingsResponse = {
     windowStartedAt: "2026-04-21T07:00:00.000Z"
   },
   email: "parent@example.com",
+  timeLimitEndBehavior: "screen",
+  timeLimitSoundRepeatSeconds: 0,
   theme: "pink"
 };
 

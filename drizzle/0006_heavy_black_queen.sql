@@ -1,0 +1,1 @@
+ALTER TABLE "parent_users" ADD COLUMN "time_limit_sound_repeat_seconds" integer DEFAULT 0 NOT NULL;
