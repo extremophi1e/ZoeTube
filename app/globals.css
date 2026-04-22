@@ -12,11 +12,25 @@
   --color-teal-deep: #45c7b7;
   --color-shell: #fff5fb;
   --color-lilac: #cdb7ff;
+  --color-danger: #c95a72;
 }
 
 html {
   color-scheme: light;
   overflow-x: clip;
+}
+
+html[data-theme="blue"] {
+  --color-ink: #173a5c;
+  --color-ink-soft: #56779d;
+  --color-sun: #58b8ff;
+  --color-sun-deep: #247bd8;
+  --color-sand: #e4f5ff;
+  --color-teal: #91e7ff;
+  --color-teal-deep: #1aa6cf;
+  --color-shell: #f3fbff;
+  --color-lilac: #a9c7ff;
+  --color-danger: #d0655f;
 }
 
 body {
@@ -29,6 +43,14 @@ body {
     linear-gradient(180deg, #fffafd 0%, #fff3fb 48%, #ffeff8 100%);
   color: var(--color-ink);
   font-family: var(--font-sans), sans-serif;
+}
+
+html[data-theme="blue"] body {
+  background:
+    radial-gradient(circle at 12% 13%, rgba(88, 184, 255, 0.24), transparent 28%),
+    radial-gradient(circle at 88% 11%, rgba(145, 231, 255, 0.22), transparent 24%),
+    radial-gradient(circle at 50% 82%, rgba(169, 199, 255, 0.24), transparent 30%),
+    linear-gradient(180deg, #f8fdff 0%, #edf8ff 48%, #e4f3ff 100%);
 }
 
 button,
@@ -94,6 +116,16 @@ button:disabled,
   filter: blur(30px);
 }
 
+html[data-theme="blue"] .ambient-grid {
+  background-image:
+    linear-gradient(rgba(23, 58, 92, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 58, 92, 0.045) 1px, transparent 1px);
+}
+
+html[data-theme="blue"] .ambient-glow::before {
+  background: radial-gradient(circle, rgba(88, 184, 255, 0.3), transparent 68%);
+}
+
 .ambient-glow::after {
   content: "";
   position: absolute;
@@ -105,6 +137,10 @@ button:disabled,
   filter: blur(24px);
 }
 
+html[data-theme="blue"] .ambient-glow::after {
+  background: radial-gradient(circle, rgba(169, 199, 255, 0.3), transparent 70%);
+}
+
 .panel {
   position: relative;
   border: 1px solid rgba(255, 255, 255, 0.74);
@@ -114,6 +150,13 @@ button:disabled,
     0 26px 64px rgba(115, 72, 149, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
   padding: 1.5rem;
+}
+
+html[data-theme="blue"] .panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(232, 246, 255, 0.84));
+  box-shadow:
+    0 26px 64px rgba(42, 93, 141, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.86);
 }
 
 .badge {
@@ -131,6 +174,11 @@ button:disabled,
   text-transform: uppercase;
 }
 
+html[data-theme="blue"] .badge {
+  border-color: rgba(36, 123, 216, 0.16);
+  background: rgba(248, 253, 255, 0.94);
+}
+
 .field {
   width: 100%;
   border: 1px solid rgba(217, 76, 151, 0.16);
@@ -145,9 +193,18 @@ button:disabled,
     box-shadow 160ms ease;
 }
 
+html[data-theme="blue"] .field {
+  border-color: rgba(36, 123, 216, 0.18);
+}
+
 .field:focus {
   border-color: rgba(69, 199, 183, 0.62);
   box-shadow: 0 0 0 4px rgba(151, 234, 214, 0.22);
+}
+
+html[data-theme="blue"] .field:focus {
+  border-color: rgba(26, 166, 207, 0.62);
+  box-shadow: 0 0 0 4px rgba(145, 231, 255, 0.24);
 }
 
 .button-primary,
@@ -171,10 +228,20 @@ button:disabled,
   box-shadow: 0 18px 30px rgba(255, 115, 184, 0.22);
 }
 
+html[data-theme="blue"] .button-primary {
+  background: linear-gradient(135deg, #58b8ff, #6fd3ff 52%, #9bd7ff 100%);
+  box-shadow: 0 18px 30px rgba(88, 184, 255, 0.24);
+}
+
 .button-secondary {
   border: 1px solid rgba(217, 76, 151, 0.14);
   background: rgba(255, 251, 254, 0.86);
   color: var(--color-ink);
+}
+
+html[data-theme="blue"] .button-secondary {
+  border-color: rgba(36, 123, 216, 0.16);
+  background: rgba(248, 253, 255, 0.88);
 }
 
 .button-primary:hover,

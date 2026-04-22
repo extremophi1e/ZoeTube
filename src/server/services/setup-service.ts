@@ -5,6 +5,7 @@ import { getDb } from "@/server/db/client";
 import { households, parentUsers } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import { hashSecret, verifySecret } from "@/server/auth/security";
+import { selectThemeForChildName } from "@/server/services/theme-suggestion-service";
 
 export async function isConfigured() {
   const db = getDb();
@@ -20,6 +21,7 @@ export async function createInitialSetup(input: SetupPayload) {
   const db = getDb();
   const passwordHash = await hashSecret(input.password);
   const passcodeHash = await hashSecret(input.passcode);
+  const themePreference = await selectThemeForChildName(input.childName);
 
   return db.transaction(async (tx) => {
     const [household] = await tx
@@ -36,7 +38,8 @@ export async function createInitialSetup(input: SetupPayload) {
         householdId: household.id,
         email: input.email.toLowerCase(),
         passwordHash,
-        passcodeHash
+        passcodeHash,
+        themePreference
       })
       .returning({ id: parentUsers.id });
 

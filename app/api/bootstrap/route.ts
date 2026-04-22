@@ -18,6 +18,7 @@ export async function GET() {
           unlocked: false,
           expiresAt: null
         },
+        theme: "pink",
         playback: null
       });
     }
@@ -28,6 +29,7 @@ export async function GET() {
       childName: auth.childName,
       householdName: auth.householdName,
       passcode: await getPasscodeStatus(auth.parentUserId),
+      theme: auth.theme,
       playback: await getPlaybackSession(auth.householdId)
     });
   } catch (error) {

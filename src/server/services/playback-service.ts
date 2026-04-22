@@ -1,12 +1,35 @@
 import { and, eq } from "drizzle-orm";
 
 import type { NavigatePlaybackPayload, PlaybackSession } from "@/lib/contracts/zoetube";
-import { computeTimeLimitEndsAt, isTimeLimitExpired } from "@/lib/time-limit";
+import { computeTimeLimitEndsAtFromSeconds, isTimeLimitExpired } from "@/lib/time-limit";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
-import { playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
+import { parentUsers, playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
+import {
+  getDailyWatchStatus,
+  normalizeDailyWatchTimezone,
+  resolveEffectiveTimeLimitSeconds
+} from "@/server/services/daily-watch-service";
 import { closeWatchSession, createWatchSession } from "@/server/services/watch-stats-service";
+
+type PlaybackLimitSnapshot = {
+  dailyLimitOverride: boolean;
+  dailyLimitWindowEndsAt: Date | null;
+  dailyLimitWindowStartedAt: Date | null;
+  requestedTimeLimitMinutes: number | null;
+  timeLimitEndsAt: Date | null;
+  timeLimitMinutes: number | null;
+  timeLimitSeconds: number | null;
+  timeLimitStartedAt: Date | null;
+};
+
+type SelectPlaybackOptions = {
+  dailyLimitOverride?: boolean;
+  dailyWatchResetTimezone?: string | null;
+  requestedTimeLimitMinutes?: number | null;
+  startIndex?: number;
+};
 
 async function getPlayablePlaylist(householdId: string, playlistId: string) {
   const db = getDb();
@@ -40,9 +63,7 @@ function buildPlaybackSession(
   startedAt: Date,
   updatedAt: Date,
   watchSessionId: string | null,
-  timeLimitMinutes: number | null,
-  timeLimitStartedAt: Date | null,
-  timeLimitEndsAt: Date | null
+  limit: PlaybackLimitSnapshot
 ): PlaybackSession {
   const normalizedIndex = wrapIndex(currentIndex, videos.length);
   const currentVideo = videos[normalizedIndex];
@@ -51,10 +72,15 @@ function buildPlaybackSession(
     playlistId: playlist.id,
     playlistName: playlist.name,
     watchSessionId,
-    timeLimitMinutes,
-    timeLimitStartedAt: timeLimitStartedAt ? toIsoString(timeLimitStartedAt) : null,
-    timeLimitEndsAt: timeLimitEndsAt ? toIsoString(timeLimitEndsAt) : null,
-    timeLimitExpired: isTimeLimitExpired(timeLimitEndsAt),
+    requestedTimeLimitMinutes: limit.requestedTimeLimitMinutes,
+    timeLimitMinutes: limit.timeLimitMinutes,
+    timeLimitSeconds: limit.timeLimitSeconds,
+    timeLimitStartedAt: limit.timeLimitStartedAt ? toIsoString(limit.timeLimitStartedAt) : null,
+    timeLimitEndsAt: limit.timeLimitEndsAt ? toIsoString(limit.timeLimitEndsAt) : null,
+    timeLimitExpired: isTimeLimitExpired(limit.timeLimitEndsAt),
+    dailyLimitOverride: limit.dailyLimitOverride,
+    dailyLimitWindowStartedAt: limit.dailyLimitWindowStartedAt ? toIsoString(limit.dailyLimitWindowStartedAt) : null,
+    dailyLimitWindowEndsAt: limit.dailyLimitWindowEndsAt ? toIsoString(limit.dailyLimitWindowEndsAt) : null,
     currentVideoId: currentVideo.id,
     currentYoutubeVideoId: currentVideo.youtubeVideoId,
     currentIndex: normalizedIndex,
@@ -93,21 +119,29 @@ export async function getPlaybackSession(householdId: string): Promise<PlaybackS
     session.startedAt,
     session.updatedAt,
     session.watchSessionId,
-    session.timeLimitMinutes,
-    session.timeLimitStartedAt,
-    session.timeLimitEndsAt
+    {
+      requestedTimeLimitMinutes: session.requestedTimeLimitMinutes,
+      timeLimitMinutes: session.timeLimitMinutes,
+      timeLimitSeconds: session.timeLimitSeconds,
+      timeLimitStartedAt: session.timeLimitStartedAt,
+      timeLimitEndsAt: session.timeLimitEndsAt,
+      dailyLimitOverride: session.dailyLimitOverride,
+      dailyLimitWindowStartedAt: session.dailyLimitWindowStartedAt,
+      dailyLimitWindowEndsAt: session.dailyLimitWindowEndsAt
+    }
   );
 }
 
 export async function selectPlaylistForPlayback(
   householdId: string,
+  parentUserId: string,
   playlistId: string,
-  startIndex?: number,
-  timeLimitMinutes?: number | null
+  options: SelectPlaybackOptions = {}
 ) {
   const db = getDb();
   const { playlist, videos } = await getPlayablePlaylist(householdId, playlistId);
-  const normalizedStartIndex = startIndex === undefined ? shuffleStartIndex(videos.length) : wrapIndex(startIndex, videos.length);
+  const normalizedStartIndex =
+    options.startIndex === undefined ? shuffleStartIndex(videos.length) : wrapIndex(options.startIndex, videos.length);
   const currentVideo = videos[normalizedStartIndex];
 
   const [existing] = await db
@@ -121,12 +155,63 @@ export async function selectPlaylistForPlayback(
   }
 
   const now = new Date();
-  const normalizedTimeLimitMinutes = timeLimitMinutes ?? null;
-  const timeLimitStartedAt = normalizedTimeLimitMinutes ? now : null;
-  const timeLimitEndsAt = normalizedTimeLimitMinutes
-    ? computeTimeLimitEndsAt(now, normalizedTimeLimitMinutes)
-    : null;
-  const watchSession = await createWatchSession(householdId, playlist.id, playlist.name, timeLimitEndsAt);
+  const [settings] = await db
+    .select({
+      dailyWatchLimitEnabled: parentUsers.dailyWatchLimitEnabled,
+      dailyWatchLimitMinutes: parentUsers.dailyWatchLimitMinutes,
+      dailyWatchResetTime: parentUsers.dailyWatchResetTime,
+      dailyWatchResetTimezone: parentUsers.dailyWatchResetTimezone
+    })
+    .from(parentUsers)
+    .where(and(eq(parentUsers.id, parentUserId), eq(parentUsers.householdId, householdId)))
+    .limit(1);
+
+  if (!settings) {
+    throw new HttpError("Parent account not found.", 404);
+  }
+
+  let resetTimezone = settings.dailyWatchResetTimezone;
+  const requestedTimezone = normalizeDailyWatchTimezone(options.dailyWatchResetTimezone);
+  if (options.dailyWatchResetTimezone && resetTimezone === "UTC" && requestedTimezone !== "UTC") {
+    resetTimezone = requestedTimezone;
+    await db
+      .update(parentUsers)
+      .set({
+        dailyWatchResetTimezone: resetTimezone,
+        updatedAt: now
+      })
+      .where(eq(parentUsers.id, parentUserId));
+  }
+
+  const dailyWatchStatus = await getDailyWatchStatus(
+    householdId,
+    {
+      enabled: settings.dailyWatchLimitEnabled,
+      limitMinutes: settings.dailyWatchLimitMinutes,
+      resetTime: settings.dailyWatchResetTime,
+      resetTimezone
+    },
+    now
+  );
+  const requestedTimeLimitMinutes = options.requestedTimeLimitMinutes ?? null;
+  const dailyLimitOverride = options.dailyLimitOverride ?? false;
+  const effectiveTimeLimitSeconds = resolveEffectiveTimeLimitSeconds(
+    requestedTimeLimitMinutes,
+    dailyLimitOverride,
+    dailyWatchStatus
+  );
+  const timeLimitStartedAt = effectiveTimeLimitSeconds === null ? null : now;
+  const timeLimitEndsAt =
+    effectiveTimeLimitSeconds === null ? null : computeTimeLimitEndsAtFromSeconds(now, effectiveTimeLimitSeconds);
+  const timeLimitMinutes = effectiveTimeLimitSeconds === null ? null : Math.ceil(effectiveTimeLimitSeconds / 60);
+  const watchSession = await createWatchSession(householdId, playlist.id, playlist.name, {
+    requestedTimeLimitMinutes,
+    timeLimitSeconds: effectiveTimeLimitSeconds,
+    timeLimitEndsAt,
+    dailyLimitOverride,
+    dailyLimitWindowStartedAt: dailyWatchStatus.windowStartedAt,
+    dailyLimitWindowEndsAt: dailyWatchStatus.windowEndsAt
+  });
 
   if (existing) {
     await db
@@ -136,9 +221,14 @@ export async function selectPlaylistForPlayback(
         watchSessionId: watchSession.id,
         currentVideoId: currentVideo.id,
         currentIndex: normalizedStartIndex,
-        timeLimitMinutes: normalizedTimeLimitMinutes,
+        requestedTimeLimitMinutes,
+        timeLimitMinutes,
+        timeLimitSeconds: effectiveTimeLimitSeconds,
         timeLimitStartedAt,
         timeLimitEndsAt,
+        dailyLimitOverride,
+        dailyLimitWindowStartedAt: dailyWatchStatus.windowStartedAt,
+        dailyLimitWindowEndsAt: dailyWatchStatus.windowEndsAt,
         startedAt: now,
         updatedAt: now
       })
@@ -150,9 +240,14 @@ export async function selectPlaylistForPlayback(
       watchSessionId: watchSession.id,
       currentVideoId: currentVideo.id,
       currentIndex: normalizedStartIndex,
-      timeLimitMinutes: normalizedTimeLimitMinutes,
+      requestedTimeLimitMinutes,
+      timeLimitMinutes,
+      timeLimitSeconds: effectiveTimeLimitSeconds,
       timeLimitStartedAt,
       timeLimitEndsAt,
+      dailyLimitOverride,
+      dailyLimitWindowStartedAt: dailyWatchStatus.windowStartedAt,
+      dailyLimitWindowEndsAt: dailyWatchStatus.windowEndsAt,
       startedAt: now,
       updatedAt: now
     });
@@ -209,9 +304,16 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
     session.startedAt,
     new Date(),
     session.watchSessionId,
-    session.timeLimitMinutes,
-    session.timeLimitStartedAt,
-    session.timeLimitEndsAt
+    {
+      requestedTimeLimitMinutes: session.requestedTimeLimitMinutes,
+      timeLimitMinutes: session.timeLimitMinutes,
+      timeLimitSeconds: session.timeLimitSeconds,
+      timeLimitStartedAt: session.timeLimitStartedAt,
+      timeLimitEndsAt: session.timeLimitEndsAt,
+      dailyLimitOverride: session.dailyLimitOverride,
+      dailyLimitWindowStartedAt: session.dailyLimitWindowStartedAt,
+      dailyLimitWindowEndsAt: session.dailyLimitWindowEndsAt
+    }
   );
 }
 

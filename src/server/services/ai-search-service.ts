@@ -5,16 +5,19 @@ import type { AiSearchCandidate } from "@/lib/contracts/zoetube";
 import { normalizeYoutubeThumbnailUrl } from "@/lib/utils";
 import { env } from "@/server/config/env";
 import { getDb } from "@/server/db/client";
-import { aiSearchCandidates, aiSearchRuns } from "@/server/db/schema";
+import { aiSearchCandidates, aiSearchRuns, playlistVideos, playlists } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 
-const YOUTUBE_SEARCH_RESULTS_LIMIT = 24;
+const MIN_ELIGIBLE_SEARCH_RESULTS = 20;
+const YOUTUBE_SEARCH_PAGE_SIZE = 50;
+const MAX_YOUTUBE_SEARCH_PAGES = 3;
 const SEARCH_CACHE_WINDOW_DAYS = 7;
 
 type YouTubeSearchResponse = {
   items?: Array<{
     id?: { videoId?: string };
   }>;
+  nextPageToken?: string;
 };
 
 type YouTubeVideosResponse = {
@@ -88,7 +91,32 @@ function clampScore(value: number) {
   return Math.max(0, Math.min(1, value));
 }
 
-async function getCachedAiSearchResult(householdId: string, query: string) {
+async function getPlaylistYoutubeVideoIds(householdId: string, playlistId: string | undefined) {
+  if (!playlistId) {
+    return new Set<string>();
+  }
+
+  const db = getDb();
+  const rows = await db
+    .select({
+      youtubeVideoId: playlistVideos.youtubeVideoId
+    })
+    .from(playlistVideos)
+    .innerJoin(playlists, eq(playlists.id, playlistVideos.playlistId))
+    .where(and(eq(playlists.id, playlistId), eq(playlists.householdId, householdId)));
+
+  return new Set(rows.map((row) => row.youtubeVideoId));
+}
+
+export function excludeAlreadyApprovedVideos(candidates: AiSearchCandidate[], approvedYoutubeVideoIds: Set<string>) {
+  if (approvedYoutubeVideoIds.size === 0) {
+    return candidates;
+  }
+
+  return candidates.filter((candidate) => !approvedYoutubeVideoIds.has(candidate.youtubeVideoId));
+}
+
+async function getCachedAiSearchResult(householdId: string, query: string, approvedYoutubeVideoIds: Set<string>) {
   const db = getDb();
   const normalizedQuery = normalizeAiSearchQuery(query);
   const cacheCutoff = new Date(Date.now() - SEARCH_CACHE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
@@ -133,10 +161,12 @@ async function getCachedAiSearchResult(householdId: string, query: string) {
     return null;
   }
 
-  return cachedCandidates
+  const parsedCandidates = cachedCandidates
     .map((candidate) => aiSearchCandidateSchema.safeParse(candidate))
     .filter((candidate) => candidate.success)
     .map((candidate) => candidate.data);
+
+  return excludeAlreadyApprovedVideos(parsedCandidates, approvedYoutubeVideoIds);
 }
 
 export function rankYoutubeCandidates(query: string, candidates: AiSearchCandidate[]) {
@@ -162,26 +192,7 @@ export function rankYoutubeCandidates(query: string, candidates: AiSearchCandida
     .sort((left, right) => right.score - left.score);
 }
 
-async function fetchYoutubeCandidates(query: string) {
-  if (!env.youtubeApiKey) {
-    throw new HttpError("YOUTUBE_API_KEY is not configured.", 500);
-  }
-
-  const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
-  searchUrl.searchParams.set("part", "id");
-  searchUrl.searchParams.set("type", "video");
-  searchUrl.searchParams.set("safeSearch", "strict");
-  searchUrl.searchParams.set("videoEmbeddable", "true");
-  searchUrl.searchParams.set("maxResults", String(YOUTUBE_SEARCH_RESULTS_LIMIT));
-  searchUrl.searchParams.set("regionCode", "US");
-  searchUrl.searchParams.set("q", query);
-  searchUrl.searchParams.set("key", env.youtubeApiKey);
-
-  const searchResults = await fetchJson<YouTubeSearchResponse>(searchUrl);
-  const videoIds = Array.from(
-    new Set(searchResults.items?.map((item) => item.id?.videoId).filter(Boolean) as string[])
-  );
-
+async function fetchYoutubeVideoDetails(videoIds: string[]) {
   if (videoIds.length === 0) {
     return [];
   }
@@ -213,9 +224,57 @@ async function fetchYoutubeCandidates(query: string) {
     }));
 }
 
-export async function searchAndRankVideos(householdId: string, query: string) {
-  const cached = await getCachedAiSearchResult(householdId, query);
-  if (cached) {
+async function fetchYoutubeCandidates(query: string, approvedYoutubeVideoIds: Set<string>) {
+  if (!env.youtubeApiKey) {
+    throw new HttpError("YOUTUBE_API_KEY is not configured.", 500);
+  }
+
+  const candidates: Awaited<ReturnType<typeof fetchYoutubeVideoDetails>> = [];
+  const seenVideoIds = new Set<string>(approvedYoutubeVideoIds);
+  let nextPageToken: string | undefined;
+
+  for (let page = 0; page < MAX_YOUTUBE_SEARCH_PAGES && candidates.length < MIN_ELIGIBLE_SEARCH_RESULTS; page += 1) {
+    const searchUrl = new URL("https://www.googleapis.com/youtube/v3/search");
+    searchUrl.searchParams.set("part", "id");
+    searchUrl.searchParams.set("type", "video");
+    searchUrl.searchParams.set("safeSearch", "strict");
+    searchUrl.searchParams.set("videoEmbeddable", "true");
+    searchUrl.searchParams.set("maxResults", String(YOUTUBE_SEARCH_PAGE_SIZE));
+    searchUrl.searchParams.set("regionCode", "US");
+    searchUrl.searchParams.set("q", query);
+    searchUrl.searchParams.set("key", env.youtubeApiKey);
+
+    if (nextPageToken) {
+      searchUrl.searchParams.set("pageToken", nextPageToken);
+    }
+
+    const searchResults = await fetchJson<YouTubeSearchResponse>(searchUrl);
+    const videoIds = Array.from(
+      new Set(searchResults.items?.map((item) => item.id?.videoId).filter(Boolean) as string[])
+    ).filter((videoId) => {
+      if (seenVideoIds.has(videoId)) {
+        return false;
+      }
+
+      seenVideoIds.add(videoId);
+      return true;
+    });
+
+    candidates.push(...(await fetchYoutubeVideoDetails(videoIds)));
+    nextPageToken = searchResults.nextPageToken;
+
+    if (!nextPageToken) {
+      break;
+    }
+  }
+
+  return candidates;
+}
+
+export async function searchAndRankVideos(householdId: string, query: string, playlistId?: string) {
+  const approvedYoutubeVideoIds = await getPlaylistYoutubeVideoIds(householdId, playlistId);
+  const cached = await getCachedAiSearchResult(householdId, query, approvedYoutubeVideoIds);
+  if (cached && cached.length >= MIN_ELIGIBLE_SEARCH_RESULTS) {
     return {
       runId: "cached",
       candidates: cached,
@@ -237,7 +296,7 @@ export async function searchAndRankVideos(householdId: string, query: string) {
     .returning({ id: aiSearchRuns.id });
 
   try {
-    const rawCandidates = await fetchYoutubeCandidates(query);
+    const rawCandidates = await fetchYoutubeCandidates(query, approvedYoutubeVideoIds);
     const parsedCandidates = rawCandidates
       .map((candidate) =>
         aiSearchCandidateSchema.safeParse({

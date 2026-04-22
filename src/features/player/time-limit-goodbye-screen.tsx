@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { X } from "lucide-react";
 
 type TimeLimitGoodbyeScreenProps = {
@@ -7,6 +8,14 @@ type TimeLimitGoodbyeScreenProps = {
 };
 
 export function TimeLimitGoodbyeScreen({ onExit }: TimeLimitGoodbyeScreenProps) {
+  useEffect(() => {
+    const audio = new Audio('/assets/goodbye-sound.mp3');
+    
+    audio.play().catch(error => {
+      console.log("Autoplay was prevented. User interaction required:", error);
+    });
+  }, []);
+
   return (
     <div className="relative grid h-screen place-items-center overflow-hidden bg-[linear-gradient(135deg,#fff5fb_0%,#ffe7f4_45%,#e6fff8_100%)] px-6 text-center text-[var(--color-ink)]">
       <button

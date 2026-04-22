@@ -11,9 +11,14 @@ export async function POST(request: Request) {
     return ok({
       playback: await selectPlaylistForPlayback(
         auth.householdId,
+        auth.parentUserId,
         payload.playlistId,
-        payload.startIndex,
-        payload.timeLimitMinutes
+        {
+          dailyLimitOverride: payload.dailyLimitOverride,
+          dailyWatchResetTimezone: payload.dailyWatchResetTimezone,
+          requestedTimeLimitMinutes: payload.requestedTimeLimitMinutes ?? payload.timeLimitMinutes ?? null,
+          startIndex: payload.startIndex
+        }
       )
     });
   } catch (error) {

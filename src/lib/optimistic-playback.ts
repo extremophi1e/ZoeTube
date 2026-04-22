@@ -1,5 +1,5 @@
 import type { PlaybackSession, Playlist } from "@/lib/contracts/zoetube";
-import { computeTimeLimitEndsAt } from "@/lib/time-limit";
+import { computeTimeLimitEndsAtFromSeconds } from "@/lib/time-limit";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 
 const OPTIMISTIC_PLAYBACK_STORAGE_KEY = "zoetube.optimisticPlayback";
@@ -10,6 +10,14 @@ type OptimisticPlaybackRecord = {
   error: string | null;
   playback: PlaybackSession;
   status: "failed" | "pending";
+};
+
+type OptimisticPlaybackOptions = {
+  dailyLimitOverride?: boolean;
+  dailyLimitWindowEndsAt?: string | null;
+  dailyLimitWindowStartedAt?: string | null;
+  effectiveTimeLimitSeconds?: number | null;
+  requestedTimeLimitMinutes?: number | null;
 };
 
 function canUseStorage() {
@@ -23,22 +31,29 @@ export function pickPlaybackStartIndex(videoCount: number) {
 export function buildOptimisticPlaybackSession(
   playlist: Playlist,
   currentIndex: number,
-  timeLimitMinutes: number | null = null
+  options: OptimisticPlaybackOptions = {}
 ): PlaybackSession {
   const normalizedIndex = wrapIndex(currentIndex, playlist.videos.length);
   const nowDate = new Date();
   const now = toIsoString(nowDate);
-  const timeLimitEndsAt = timeLimitMinutes ? computeTimeLimitEndsAt(nowDate, timeLimitMinutes) : null;
+  const effectiveTimeLimitSeconds = options.effectiveTimeLimitSeconds ?? null;
+  const timeLimitEndsAt =
+    effectiveTimeLimitSeconds === null ? null : computeTimeLimitEndsAtFromSeconds(nowDate, effectiveTimeLimitSeconds);
   const currentVideo = playlist.videos[normalizedIndex];
 
   return {
     playlistId: playlist.id,
     playlistName: playlist.name,
     watchSessionId: null,
-    timeLimitMinutes,
-    timeLimitStartedAt: timeLimitMinutes ? now : null,
+    requestedTimeLimitMinutes: options.requestedTimeLimitMinutes ?? null,
+    timeLimitMinutes: effectiveTimeLimitSeconds === null ? null : Math.ceil(effectiveTimeLimitSeconds / 60),
+    timeLimitSeconds: effectiveTimeLimitSeconds,
+    timeLimitStartedAt: effectiveTimeLimitSeconds === null ? null : now,
     timeLimitEndsAt: timeLimitEndsAt ? toIsoString(timeLimitEndsAt) : null,
-    timeLimitExpired: false,
+    timeLimitExpired: effectiveTimeLimitSeconds === 0,
+    dailyLimitOverride: options.dailyLimitOverride ?? false,
+    dailyLimitWindowStartedAt: options.dailyLimitWindowStartedAt ?? null,
+    dailyLimitWindowEndsAt: options.dailyLimitWindowEndsAt ?? null,
     currentVideoId: currentVideo.id,
     currentYoutubeVideoId: currentVideo.youtubeVideoId,
     currentIndex: normalizedIndex,

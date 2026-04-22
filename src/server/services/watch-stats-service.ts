@@ -11,6 +11,15 @@ export const WATCH_ABANDONED_CAP_MS = 20_000;
 type WatchInterval = typeof watchPlaybackIntervals.$inferSelect;
 type WatchSession = typeof watchSessions.$inferSelect;
 
+type CreateWatchSessionOptions = {
+  dailyLimitOverride?: boolean;
+  dailyLimitWindowEndsAt?: Date | null;
+  dailyLimitWindowStartedAt?: Date | null;
+  requestedTimeLimitMinutes?: number | null;
+  timeLimitEndsAt?: Date | null;
+  timeLimitSeconds?: number | null;
+};
+
 type DayAccumulator = {
   date: string;
   totalWatchSeconds: number;
@@ -171,7 +180,7 @@ export async function createWatchSession(
   householdId: string,
   playlistId: string,
   playlistName: string,
-  timeLimitEndsAt: Date | null = null
+  options: CreateWatchSessionOptions = {}
 ) {
   const db = getDb();
   const now = new Date();
@@ -181,7 +190,12 @@ export async function createWatchSession(
       householdId,
       playlistId,
       playlistName,
-      timeLimitEndsAt,
+      requestedTimeLimitMinutes: options.requestedTimeLimitMinutes ?? null,
+      timeLimitSeconds: options.timeLimitSeconds ?? null,
+      timeLimitEndsAt: options.timeLimitEndsAt ?? null,
+      dailyLimitOverride: options.dailyLimitOverride ?? false,
+      dailyLimitWindowStartedAt: options.dailyLimitWindowStartedAt ?? null,
+      dailyLimitWindowEndsAt: options.dailyLimitWindowEndsAt ?? null,
       startedAt: now
     })
     .returning({

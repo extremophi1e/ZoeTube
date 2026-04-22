@@ -53,6 +53,7 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
       expiresAt: null,
       unlocked: false
     },
+    theme: "pink",
     playback
   };
 }
@@ -138,6 +139,10 @@ export function PlayerScreen() {
       setError(loadError instanceof Error ? loadError.message : "Unable to load player.");
     });
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = bootstrap?.theme ?? "pink";
+  }, [bootstrap?.theme]);
 
   useEffect(() => {
     if (!optimisticPlaybackPending) {

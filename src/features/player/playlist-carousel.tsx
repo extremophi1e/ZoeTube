@@ -25,7 +25,7 @@ export function PlaylistCarousel({ open, videos, currentIndex, onSelect, onClose
     const activeThumbnail = scrollerRef.current.querySelector<HTMLElement>(`[data-index="${currentIndex}"]`);
     if (typeof activeThumbnail?.scrollIntoView === "function") {
       activeThumbnail.scrollIntoView({
-        behavior: "smooth",
+        behavior: "instant",
         block: "nearest",
         inline: "center"
       });
@@ -77,7 +77,7 @@ export function PlaylistCarousel({ open, videos, currentIndex, onSelect, onClose
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   alt=""
-                  className="block h-auto w-[min(92vw,40rem)] object-cover md:w-[36rem]"
+                  className="block h-auto w-[min(74vw,32rem)] object-cover md:w-[29rem]"
                   src={normalizeYoutubeThumbnailUrl(video.thumbnailUrl)}
                 />
               </button>

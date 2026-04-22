@@ -2,6 +2,9 @@ import { z } from "zod";
 
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, MIN_CUSTOM_TIME_LIMIT_MINUTES } from "@/lib/time-limit";
 
+export const themePreferenceSchema = z.enum(["pink", "blue"]);
+export const resetTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
 export const playlistVideoSchema = z.object({
   id: z.string().uuid(),
   youtubeVideoId: z.string().min(3),
@@ -25,10 +28,15 @@ export const playbackSessionSchema = z.object({
   playlistId: z.string().uuid(),
   playlistName: z.string().min(1),
   watchSessionId: z.string().uuid().nullable(),
-  timeLimitMinutes: z.number().int().min(MIN_CUSTOM_TIME_LIMIT_MINUTES).max(MAX_CUSTOM_TIME_LIMIT_MINUTES).nullable(),
+  requestedTimeLimitMinutes: z.number().int().min(MIN_CUSTOM_TIME_LIMIT_MINUTES).max(MAX_CUSTOM_TIME_LIMIT_MINUTES).nullable(),
+  timeLimitMinutes: z.number().int().nonnegative().nullable(),
+  timeLimitSeconds: z.number().int().nonnegative().nullable(),
   timeLimitStartedAt: z.string().nullable(),
   timeLimitEndsAt: z.string().nullable(),
   timeLimitExpired: z.boolean(),
+  dailyLimitOverride: z.boolean(),
+  dailyLimitWindowStartedAt: z.string().nullable(),
+  dailyLimitWindowEndsAt: z.string().nullable(),
   currentVideoId: z.string().uuid(),
   currentYoutubeVideoId: z.string().min(3),
   currentIndex: z.number().int().nonnegative(),
@@ -60,6 +68,7 @@ export const bootstrapResponseSchema = z.object({
   childName: z.string().nullable(),
   householdName: z.string().nullable(),
   passcode: passcodeStatusSchema,
+  theme: themePreferenceSchema,
   playback: playbackSessionSchema.nullable()
 });
 
@@ -112,6 +121,7 @@ export const reorderPlaylistVideosPayloadSchema = z.object({
 });
 
 export const aiVideoSearchPayloadSchema = z.object({
+  playlistId: z.string().uuid().optional(),
   query: z.string().trim().min(2).max(120)
 });
 
@@ -122,13 +132,22 @@ export const youtubeChannelLookupPayloadSchema = z.object({
 export const selectPlaylistPayloadSchema = z.object({
   playlistId: z.string().uuid(),
   startIndex: z.number().int().nonnegative().optional(),
+  requestedTimeLimitMinutes: z
+    .number()
+    .int()
+    .min(MIN_CUSTOM_TIME_LIMIT_MINUTES)
+    .max(MAX_CUSTOM_TIME_LIMIT_MINUTES)
+    .nullable()
+    .optional(),
   timeLimitMinutes: z
     .number()
     .int()
     .min(MIN_CUSTOM_TIME_LIMIT_MINUTES)
     .max(MAX_CUSTOM_TIME_LIMIT_MINUTES)
     .nullable()
-    .optional()
+    .optional(),
+  dailyLimitOverride: z.boolean().optional(),
+  dailyWatchResetTimezone: z.string().min(1).max(64).optional()
 });
 
 export const navigatePlaybackPayloadSchema = z.object({
@@ -170,6 +189,46 @@ export const watchStatsResponseSchema = z.object({
   days: z.array(watchStatsDaySchema)
 });
 
+export const dailyWatchStatusSchema = z.object({
+  enabled: z.boolean(),
+  limitMinutes: z.number().int().positive(),
+  resetTime: resetTimeSchema,
+  resetTimezone: z.string().min(1),
+  windowStartedAt: z.string(),
+  windowEndsAt: z.string(),
+  usedSeconds: z.number().int(),
+  remainingSeconds: z.number().int()
+});
+
+export const settingsResponseSchema = z.object({
+  childName: z.string().min(1),
+  email: z.string().email(),
+  theme: themePreferenceSchema,
+  dailyWatch: dailyWatchStatusSchema
+});
+
+export const patchProfileSettingsPayloadSchema = z.object({
+  childName: z.string().trim().min(2).max(80).optional(),
+  theme: themePreferenceSchema.optional()
+});
+
+export const patchDailyWatchLimitPayloadSchema = z.object({
+  enabled: z.boolean(),
+  limitMinutes: z.number().int().min(1).max(1440),
+  resetTime: resetTimeSchema,
+  resetTimezone: z.string().min(1).max(64)
+});
+
+export const patchEmailPayloadSchema = z.object({
+  currentPassword: z.string().min(1),
+  email: z.string().trim().email()
+});
+
+export const patchPasswordPayloadSchema = z.object({
+  currentPassword: z.string().min(1),
+  password: z.string().min(8).max(128)
+});
+
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
 export type Playlist = z.infer<typeof playlistSchema>;
 export type PlaybackSession = z.infer<typeof playbackSessionSchema>;
@@ -185,3 +244,6 @@ export type WatchHeartbeatPayload = z.infer<typeof watchHeartbeatPayloadSchema>;
 export type WatchStopPayload = z.infer<typeof watchStopPayloadSchema>;
 export type WatchStatsDay = z.infer<typeof watchStatsDaySchema>;
 export type WatchStatsResponse = z.infer<typeof watchStatsResponseSchema>;
+export type ThemePreference = z.infer<typeof themePreferenceSchema>;
+export type DailyWatchStatus = z.infer<typeof dailyWatchStatusSchema>;
+export type SettingsResponse = z.infer<typeof settingsResponseSchema>;

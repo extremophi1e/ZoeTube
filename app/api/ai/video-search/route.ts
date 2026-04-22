@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     const auth = await requireAuthContext();
     const payload = await parseJsonBody(request, aiVideoSearchPayloadSchema);
 
-    return ok(await searchAndRankVideos(auth.householdId, payload.query));
+    return ok(await searchAndRankVideos(auth.householdId, payload.query, payload.playlistId));
   } catch (error) {
     return handleRouteError(error);
   }

@@ -6,6 +6,10 @@ export function computeTimeLimitEndsAt(startedAt: Date, timeLimitMinutes: number
   return new Date(startedAt.getTime() + timeLimitMinutes * 60_000);
 }
 
+export function computeTimeLimitEndsAtFromSeconds(startedAt: Date, timeLimitSeconds: number) {
+  return new Date(startedAt.getTime() + timeLimitSeconds * 1000);
+}
+
 export function isTimeLimitExpired(timeLimitEndsAt: Date | string | null | undefined, now = new Date()) {
   if (!timeLimitEndsAt) {
     return false;

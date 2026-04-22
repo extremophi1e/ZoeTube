@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
-import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo } from "@/lib/contracts/zoetube";
+import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, TIME_LIMIT_PRESET_MINUTES } from "@/lib/time-limit";
 import {
   buildOptimisticPlaybackSession,
@@ -30,6 +30,11 @@ type DashboardShellProps = {
 type PreviewVideo = {
   youtubeVideoId: string;
   title: string;
+};
+
+type PendingStartSelection = {
+  label: string;
+  requestedTimeLimitMinutes: number | null;
 };
 
 const INVALID_YOUTUBE_SOURCE_ERROR = "Paste a valid YouTube video URL or 11-character video ID.";
@@ -102,6 +107,38 @@ function buildOptimisticPlaylistVideo(
   };
 }
 
+function getBrowserTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+function formatWatchTimeLeft(seconds: number) {
+  const isNegative = seconds < 0;
+  const absoluteSeconds = Math.abs(seconds);
+  const minutes = Math.floor(absoluteSeconds / 60);
+  const remainingSeconds = absoluteSeconds % 60;
+  const value = minutes > 0 ? `${minutes}m${remainingSeconds > 0 ? ` ${remainingSeconds}s` : ""}` : `${remainingSeconds}s`;
+
+  return isNegative ? `Over by ${value}` : value;
+}
+
+function resolveDashboardEffectiveTimeLimitSeconds(
+  requestedTimeLimitMinutes: number | null,
+  dailyLimitOverride: boolean,
+  settings: SettingsResponse | null
+) {
+  if (!settings?.dailyWatch.enabled || dailyLimitOverride) {
+    return requestedTimeLimitMinutes === null ? null : requestedTimeLimitMinutes * 60;
+  }
+
+  const remainingSeconds = Math.max(0, settings.dailyWatch.remainingSeconds);
+
+  if (requestedTimeLimitMinutes === null) {
+    return remainingSeconds;
+  }
+
+  return Math.min(requestedTimeLimitMinutes * 60, remainingSeconds);
+}
+
 export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: DashboardShellProps) {
   const router = useRouter();
   const dashboardTitle = bootstrap.childName ? `${bootstrap.childName}'s Playlists` : "Playlists";
@@ -111,6 +148,10 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
   const [playlistStartTarget, setPlaylistStartTarget] = useState<Playlist | null>(null);
+  const [playlistStartSettings, setPlaylistStartSettings] = useState<SettingsResponse | null>(null);
+  const [playlistStartSettingsLoading, setPlaylistStartSettingsLoading] = useState(false);
+  const [pendingStartSelection, setPendingStartSelection] = useState<PendingStartSelection | null>(null);
+  const [customTimeLimitOpen, setCustomTimeLimitOpen] = useState(false);
   const [customTimeLimitMinutes, setCustomTimeLimitMinutes] = useState("");
   const [timeLimitError, setTimeLimitError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -429,7 +470,10 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           warning?: string | null;
         }>("/api/ai/video-search", {
           method: "POST",
-          body: JSON.stringify({ query: aiQuery.trim() })
+          body: JSON.stringify({
+            playlistId: selectedPlaylist?.id,
+            query: aiQuery.trim()
+          })
         });
         setAiResults(response.candidates);
         setSelectedAiIds(response.candidates.map((candidate) => candidate.youtubeVideoId));
@@ -765,23 +809,93 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       return;
     }
 
+    const timeZone = getBrowserTimeZone();
     setError(null);
     setTimeLimitError(null);
+    setCustomTimeLimitOpen(false);
     setCustomTimeLimitMinutes("");
+    setPendingStartSelection(null);
+    setPlaylistStartSettings(null);
+    setPlaylistStartSettingsLoading(true);
     setPlaylistStartTarget(playlist);
+
+    void apiRequest<SettingsResponse>(`/api/settings?timezone=${encodeURIComponent(timeZone)}`)
+      .then((settings) => {
+        setPlaylistStartSettings(settings);
+      })
+      .catch((settingsError) => {
+        setError(settingsError instanceof Error ? settingsError.message : "Unable to load daily watch settings.");
+      })
+      .finally(() => {
+        setPlaylistStartSettingsLoading(false);
+      });
   }
 
-  async function startPlaylistPlayback(playlist: Playlist, timeLimitMinutes: number | null = null) {
+  function closePlaylistStartSheet() {
+    setPlaylistStartTarget(null);
+    setPlaylistStartSettings(null);
+    setPendingStartSelection(null);
+    setTimeLimitError(null);
+    setCustomTimeLimitOpen(false);
+    setCustomTimeLimitMinutes("");
+  }
+
+  function shouldPromptForDailyOverride(requestedTimeLimitMinutes: number | null) {
+    if (!playlistStartSettings?.dailyWatch.enabled) {
+      return false;
+    }
+
+    if (requestedTimeLimitMinutes === null) {
+      return true;
+    }
+
+    return requestedTimeLimitMinutes * 60 > playlistStartSettings.dailyWatch.remainingSeconds;
+  }
+
+  function chooseStartSelection(requestedTimeLimitMinutes: number | null, label: string) {
+    if (!playlistStartTarget) {
+      return;
+    }
+
+    setTimeLimitError(null);
+
+    if (shouldPromptForDailyOverride(requestedTimeLimitMinutes)) {
+      setPendingStartSelection({
+        label,
+        requestedTimeLimitMinutes
+      });
+      return;
+    }
+
+    void startPlaylistPlayback(playlistStartTarget, requestedTimeLimitMinutes, false);
+  }
+
+  async function startPlaylistPlayback(
+    playlist: Playlist,
+    requestedTimeLimitMinutes: number | null = null,
+    dailyLimitOverride = false
+  ) {
     if (playlist.videos.length === 0) {
       setError("Add at least one approved video before starting playback.");
       return;
     }
 
     const startIndex = pickPlaybackStartIndex(playlist.videos.length);
-    const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex, timeLimitMinutes);
+    const effectiveTimeLimitSeconds = resolveDashboardEffectiveTimeLimitSeconds(
+      requestedTimeLimitMinutes,
+      dailyLimitOverride,
+      playlistStartSettings
+    );
+    const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex, {
+      dailyLimitOverride,
+      dailyLimitWindowEndsAt: playlistStartSettings?.dailyWatch.windowEndsAt ?? null,
+      dailyLimitWindowStartedAt: playlistStartSettings?.dailyWatch.windowStartedAt ?? null,
+      effectiveTimeLimitSeconds,
+      requestedTimeLimitMinutes
+    });
 
     setError(null);
-    setPlaylistStartTarget(null);
+    closePlaylistStartSheet();
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
     if (!isStandaloneDisplayMode()) {
@@ -793,9 +907,12 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     void apiRequest<{ playback: BootstrapResponse["playback"] }>("/api/playback/select-playlist", {
       method: "POST",
       body: JSON.stringify({
+        dailyLimitOverride,
+        dailyWatchResetTimezone: getBrowserTimeZone(),
         playlistId: playlist.id,
+        requestedTimeLimitMinutes,
         startIndex,
-        timeLimitMinutes
+        timeLimitMinutes: requestedTimeLimitMinutes
       })
     }).catch((actionError) => {
       const message = actionError instanceof Error ? actionError.message : "Unable to start child mode.";
@@ -805,6 +922,10 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   }
 
   function startCustomTimeLimitPlayback() {
+    if (playlistStartSettingsLoading) {
+      return;
+    }
+
     const minutes = Number(customTimeLimitMinutes);
 
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_CUSTOM_TIME_LIMIT_MINUTES) {
@@ -816,7 +937,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       return;
     }
 
-    void startPlaylistPlayback(playlistStartTarget, minutes);
+    chooseStartSelection(minutes, `${minutes}m custom`);
   }
 
   function toggleAiSelection(videoId: string) {
@@ -848,6 +969,35 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       setBusyAction(null);
     }
   }
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    // 1. Initialize the audio object
+    audioRef.current = new Audio('/assets/goodbye-sound.mp3');
+
+    const unlockAudio = async (): Promise<void> => {
+      if (!audioRef.current) return;
+
+      try {
+        // 2. Play and immediately pause to "prime" the browser
+        await audioRef.current.play();
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+        
+        // 3. Cleanup: remove listener after first successful interaction
+        window.removeEventListener('click', unlockAudio);
+      } catch (error) {
+        console.error("Audio unlock failed:", error);
+      }
+    };
+
+    window.addEventListener('click', unlockAudio);
+
+    return () => {
+      window.removeEventListener('click', unlockAudio);
+    };
+  }, []);
 
   return (
     <section className="grid w-full box-border gap-6 px-3 pb-10 pt-5 sm:px-4 md:px-6">
@@ -950,7 +1100,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       {playlistStartTarget ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
-          onClick={() => setPlaylistStartTarget(null)}
+          onClick={closePlaylistStartSheet}
         >
           <div
             className="panel w-full max-w-xl"
@@ -962,68 +1112,144 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
               Choose a viewing time limit, or start with no limit.
             </p>
 
-            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="mt-5 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">
+                Daily watch time left
+              </p>
+              {playlistStartSettingsLoading ? (
+                <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Checking today&apos;s limit...</p>
+              ) : playlistStartSettings?.dailyWatch.enabled ? (
+                <p
+                  className={`mt-2 font-display text-3xl ${
+                    playlistStartSettings.dailyWatch.remainingSeconds < 0
+                      ? "text-[var(--color-danger)]"
+                      : "text-[var(--color-ink)]"
+                  }`}
+                >
+                  {formatWatchTimeLeft(playlistStartSettings.dailyWatch.remainingSeconds)}
+                </p>
+              ) : (
+                <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Daily watch limits are off.</p>
+              )}
+            </div>
+
+            <div className="mt-6 grid grid-cols-3 gap-3">
               <button
-                className="button-secondary justify-center"
-                onClick={() => void startPlaylistPlayback(playlistStartTarget, null)}
+                className="button-primary justify-center"
+                disabled={playlistStartSettingsLoading}
+                onClick={() => chooseStartSelection(null, "None")}
                 type="button"
               >
-                No limit
+                None
               </button>
               {TIME_LIMIT_PRESET_MINUTES.map((minutes) => (
                 <button
                   className="button-primary justify-center"
+                  disabled={playlistStartSettingsLoading}
                   key={minutes}
-                  onClick={() => void startPlaylistPlayback(playlistStartTarget, minutes)}
+                  onClick={() => chooseStartSelection(minutes, `${minutes}m`)}
                   type="button"
                 >
                   {minutes}m
                 </button>
               ))}
+              <button
+                className="button-primary justify-center"
+                disabled={playlistStartSettingsLoading}
+                onClick={() => {
+                  setPendingStartSelection(null);
+                  setTimeLimitError(null);
+                  setCustomTimeLimitOpen((current) => !current);
+                }}
+                type="button"
+              >
+                Custom
+              </button>
             </div>
 
-            <div className="mt-6 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
-              <label className="grid gap-2">
-                <span className="text-sm font-medium text-[var(--color-ink)]">Custom minutes</span>
-                <input
-                  className="field"
-                  inputMode="numeric"
-                  max={MAX_CUSTOM_TIME_LIMIT_MINUTES}
-                  min={1}
-                  onChange={(event) => {
-                    setTimeLimitError(null);
-                    setCustomTimeLimitMinutes(event.target.value.replace(/\D/g, "").slice(0, 3));
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      startCustomTimeLimitPlayback();
-                    }
-                  }}
-                  placeholder="Example: 15"
-                  type="number"
-                  value={customTimeLimitMinutes}
-                />
-              </label>
-              {timeLimitError ? (
-                <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                  {timeLimitError}
-                </p>
-              ) : null}
-              <div className="mt-4 flex flex-wrap gap-3">
-                <button
-                  className="button-primary"
-                  disabled={customTimeLimitMinutes.trim().length === 0}
-                  onClick={startCustomTimeLimitPlayback}
-                  type="button"
-                >
-                  Start custom time
-                </button>
-                <button className="button-secondary" onClick={() => setPlaylistStartTarget(null)} type="button">
-                  Cancel
-                </button>
+            {customTimeLimitOpen ? (
+              <div className="mt-6 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
+                <label className="grid gap-2">
+                  <span className="text-sm font-medium text-[var(--color-ink)]">Custom minutes</span>
+                  <input
+                    className="field"
+                    inputMode="numeric"
+                    max={MAX_CUSTOM_TIME_LIMIT_MINUTES}
+                    min={1}
+                    onChange={(event) => {
+                      setTimeLimitError(null);
+                      setCustomTimeLimitMinutes(event.target.value.replace(/\D/g, "").slice(0, 3));
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        startCustomTimeLimitPlayback();
+                      }
+                    }}
+                    placeholder="Example: 15"
+                    type="number"
+                    value={customTimeLimitMinutes}
+                  />
+                </label>
+                {timeLimitError ? (
+                  <p className="mt-3 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {timeLimitError}
+                  </p>
+                ) : null}
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    className="button-primary"
+                    disabled={playlistStartSettingsLoading || customTimeLimitMinutes.trim().length === 0}
+                    onClick={startCustomTimeLimitPlayback}
+                    type="button"
+                  >
+                    Start custom time
+                  </button>
+                  <button className="button-secondary" onClick={closePlaylistStartSheet} type="button">
+                    Cancel
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : null}
+
+            {pendingStartSelection && playlistStartSettings?.dailyWatch.enabled ? (
+              <div className="mt-5 rounded-[1.5rem] border border-[rgba(217,76,151,0.2)] bg-[color:color-mix(in_oklab,var(--color-sand)_70%,white)] p-4">
+                <p className="text-sm font-semibold text-[var(--color-ink)]">
+                  {pendingStartSelection.label} is longer than the daily time left.
+                </p>
+                <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+                  Use the remaining daily time, or override the daily limit for this session.
+                </p>
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <button
+                    className="button-primary"
+                    onClick={() =>
+                      void startPlaylistPlayback(
+                        playlistStartTarget,
+                        pendingStartSelection.requestedTimeLimitMinutes,
+                        false
+                      )
+                    }
+                    type="button"
+                  >
+                    Use daily time left
+                  </button>
+                  <button
+                    className="button-secondary"
+                    onClick={() =>
+                      void startPlaylistPlayback(
+                        playlistStartTarget,
+                        pendingStartSelection.requestedTimeLimitMinutes,
+                        true
+                      )
+                    }
+                    type="button"
+                  >
+                    Override daily limit
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1057,6 +1283,17 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
             >
               <button
                 className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
+                onClick={() => {
+                  setMenuOpen(false);
+                  router.push("/settings");
+                }}
+                role="menuitem"
+                type="button"
+              >
+                Settings
+              </button>
+              <button
+                className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
                 onClick={() => void logoutAction()}
                 role="menuitem"
                 type="button"
@@ -1075,9 +1312,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         <div className="panel">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="badge">Playlist selection</p>
-              </div>
+              <div></div>
 
               <div className="flex items-center gap-2">
                 <button

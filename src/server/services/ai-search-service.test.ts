@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { normalizeAiSearchQuery, rankYoutubeCandidates } from "@/server/services/ai-search-service";
+import {
+  excludeAlreadyApprovedVideos,
+  normalizeAiSearchQuery,
+  rankYoutubeCandidates
+} from "@/server/services/ai-search-service";
 import type { AiSearchCandidate } from "@/lib/contracts/zoetube";
 
 const candidates: AiSearchCandidate[] = [
@@ -64,5 +68,13 @@ describe("rankYoutubeCandidates", () => {
 describe("normalizeAiSearchQuery", () => {
   it("normalizes whitespace and casing for cache reuse", () => {
     expect(normalizeAiSearchQuery("  Calm   Dino SONGS  ")).toBe("calm dino songs");
+  });
+});
+
+describe("excludeAlreadyApprovedVideos", () => {
+  it("removes videos already approved in the active playlist", () => {
+    const filtered = excludeAlreadyApprovedVideos(candidates, new Set(["cars-1"]));
+
+    expect(filtered.map((candidate) => candidate.youtubeVideoId)).toEqual(["dino-1", "dino-2"]);
   });
 });

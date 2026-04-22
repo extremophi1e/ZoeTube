@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { and, eq } from "drizzle-orm";
 
+import type { ThemePreference } from "@/lib/contracts/zoetube";
 import { env } from "@/server/config/env";
 import { getDb } from "@/server/db/client";
 import { authSessions, households, parentUsers, passcodeUnlockSessions } from "@/server/db/schema";
@@ -23,6 +24,7 @@ export type AuthContext = {
   childName: string;
   parentUserId: string;
   email: string;
+  theme: ThemePreference;
 };
 
 async function deleteSessionRecord(table: typeof authSessions | typeof passcodeUnlockSessions, token: string) {
@@ -74,6 +76,7 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
       householdId: households.id,
       householdName: households.name,
       childName: households.childName,
+      theme: parentUsers.themePreference,
       expiresAt: authSessions.expiresAt
     })
     .from(authSessions)
@@ -96,7 +99,8 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
     householdName: record.householdName,
     childName: record.childName,
     parentUserId: record.parentUserId,
-    email: record.email
+    email: record.email,
+    theme: record.theme === "blue" ? "blue" : "pink"
   };
 }
 
