@@ -36,7 +36,6 @@ export function TimeLimitGoodbyeScreen({ onExit }: TimeLimitGoodbyeScreenProps) 
             👋
           </span>
         </div>
-        <p className="badge mx-auto mt-8 w-fit">All done</p>
         <h1 className="mt-4 font-display text-5xl leading-tight sm:text-6xl">Bye for now!</h1>
         <p className="mt-4 text-lg text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
           Watching time is over. Great job taking a break.
