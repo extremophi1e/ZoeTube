@@ -357,23 +357,6 @@ export function YoutubePlayer({
                   {isFullscreen ? "Exit full screen" : "Full screen"}
                 </button>
               ) : null}
-
-              <div className="ml-auto flex min-w-[65px] items-center gap-2 rounded-full border border-white/14 bg-white/10 px-3 py-1.5 text-white">
-                <Volume2 className="size-3.5 shrink-0" />
-                <input
-                  className="w-8 accent-[var(--color-teal)]"
-                  max={100}
-                  min={0}
-                  onChange={(event) => {
-                    registerInteraction();
-                    const nextValue = clamp(Number(event.target.value), 0, 100);
-                    setVolume(nextValue);
-                    playerRef.current?.setVolume?.(nextValue);
-                  }}
-                  type="range"
-                  value={volume}
-                />
-              </div>
             </div>
           </div>
         </div>

@@ -471,7 +471,6 @@ export function SettingsScreen() {
                       type="number"
                       value={timeLimitSoundRepeatSeconds}
                     />
-                    <span className="text-xs text-[var(--color-ink-soft)]">Use 0 to play the sound only once.</span>
                   </label>
                   <button
                     className="button-primary"
