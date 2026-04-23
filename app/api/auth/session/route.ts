@@ -1,16 +1,16 @@
 import { ok, handleRouteError } from "@/server/http";
 import { resolveAuthContext } from "@/server/auth/session";
-import { isConfigured } from "@/server/services/setup-service";
+import { getSelectedChild } from "@/server/services/child-service";
 
 export async function GET() {
   try {
-    const configured = await isConfigured();
     const auth = await resolveAuthContext();
+    const selectedChild = auth ? await getSelectedChild(auth.householdId, auth.selectedChildId) : null;
 
     return ok({
-      configured,
+      configured: true,
       authenticated: Boolean(auth),
-      childName: auth?.childName ?? null,
+      childName: selectedChild?.name ?? null,
       householdName: auth?.householdName ?? null,
       email: auth?.email ?? null
     });

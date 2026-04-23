@@ -49,6 +49,8 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
   return {
     configured: true,
     authenticated: true,
+    children: [],
+    selectedChildId: null,
     householdName: null,
     childName: null,
     passcode: {

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { Playlist, PlaylistVideoInput } from "@/lib/contracts/zoetube";
 import { toIsoString } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
-import { playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
+import { children, playbackSessions, playlists, playlistVideos } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import { closeWatchSession } from "@/server/services/watch-stats-service";
 
@@ -20,12 +20,12 @@ function mapPlaylistVideo(row: typeof playlistVideos.$inferSelect) {
   };
 }
 
-export async function listPlaylists(householdId: string): Promise<Playlist[]> {
+export async function listPlaylists(householdId: string, childId: string): Promise<Playlist[]> {
   const db = getDb();
   const playlistRows = await db
     .select()
     .from(playlists)
-    .where(eq(playlists.householdId, householdId))
+    .where(and(eq(playlists.householdId, householdId), eq(playlists.childId, childId)))
     .orderBy(asc(playlists.sortOrder), asc(playlists.createdAt));
 
   if (playlistRows.length === 0) {
@@ -59,28 +59,43 @@ export async function listPlaylists(householdId: string): Promise<Playlist[]> {
   });
 }
 
-export async function createPlaylist(householdId: string, name: string) {
+export async function createPlaylist(householdId: string, childId: string, name: string) {
   const db = getDb();
+  const [child] = await db
+    .select({ id: children.id })
+    .from(children)
+    .where(and(eq(children.id, childId), eq(children.householdId, householdId)))
+    .limit(1);
+
+  if (!child) {
+    throw new HttpError("Child not found.", 404);
+  }
+
   const [lastPlaylist] = await db
     .select()
     .from(playlists)
-    .where(eq(playlists.householdId, householdId))
+    .where(and(eq(playlists.householdId, householdId), eq(playlists.childId, childId)))
     .orderBy(desc(playlists.sortOrder))
     .limit(1);
 
   await db.insert(playlists).values({
     householdId,
+    childId,
     name,
     sortOrder: (lastPlaylist?.sortOrder ?? -1) + 1
   });
 }
 
-async function getPlaylistOwnedByHousehold(playlistId: string, householdId: string) {
+export async function getPlaylistOwnedByHousehold(playlistId: string, householdId: string, childId?: string | null) {
   const db = getDb();
+  const conditions = [eq(playlists.id, playlistId), eq(playlists.householdId, householdId)];
+  if (childId) {
+    conditions.push(eq(playlists.childId, childId));
+  }
   const [playlist] = await db
     .select()
     .from(playlists)
-    .where(and(eq(playlists.id, playlistId), eq(playlists.householdId, householdId)))
+    .where(and(...conditions))
     .limit(1);
 
   if (!playlist) {
@@ -103,8 +118,8 @@ export async function renamePlaylist(householdId: string, playlistId: string, na
     .where(eq(playlists.id, playlistId));
 }
 
-export async function reorderPlaylists(householdId: string, orderedIds: string[]) {
-  const current = await listPlaylists(householdId);
+export async function reorderPlaylists(householdId: string, childId: string, orderedIds: string[]) {
+  const current = await listPlaylists(householdId, childId);
   if (current.length !== orderedIds.length) {
     throw new HttpError("Playlist ordering payload is incomplete.", 400);
   }
@@ -125,18 +140,24 @@ export async function reorderPlaylists(householdId: string, orderedIds: string[]
           sortOrder: index,
           updatedAt: new Date()
         })
-        .where(and(eq(playlists.id, playlistId), eq(playlists.householdId, householdId)));
+        .where(and(eq(playlists.id, playlistId), eq(playlists.householdId, householdId), eq(playlists.childId, childId)));
     }
   });
 }
 
 export async function deletePlaylist(householdId: string, playlistId: string) {
-  await getPlaylistOwnedByHousehold(playlistId, householdId);
+  const playlist = await getPlaylistOwnedByHousehold(playlistId, householdId);
   const db = getDb();
   const [activePlayback] = await db
     .select()
     .from(playbackSessions)
-    .where(and(eq(playbackSessions.householdId, householdId), eq(playbackSessions.playlistId, playlistId)))
+    .where(
+      and(
+        eq(playbackSessions.householdId, householdId),
+        eq(playbackSessions.childId, playlist.childId),
+        eq(playbackSessions.playlistId, playlistId)
+      )
+    )
     .limit(1);
 
   if (activePlayback?.watchSessionId) {
@@ -147,7 +168,11 @@ export async function deletePlaylist(householdId: string, playlistId: string) {
     await tx.delete(playlistVideos).where(eq(playlistVideos.playlistId, playlistId));
     await tx.delete(playlists).where(eq(playlists.id, playlistId));
     await tx.delete(playbackSessions).where(
-      and(eq(playbackSessions.householdId, householdId), eq(playbackSessions.playlistId, playlistId))
+      and(
+        eq(playbackSessions.householdId, householdId),
+        eq(playbackSessions.childId, playlist.childId),
+        eq(playbackSessions.playlistId, playlistId)
+      )
     );
   });
 }
@@ -260,8 +285,8 @@ export async function removePlaylistVideo(householdId: string, playlistId: strin
   });
 }
 
-export async function getPlaybackPlaylistsPayload(householdId: string) {
-  const allPlaylists = await listPlaylists(householdId);
+export async function getPlaybackPlaylistsPayload(householdId: string, childId: string) {
+  const allPlaylists = await listPlaylists(householdId, childId);
   return allPlaylists.map((playlist) => ({
     ...playlist,
     updatedAt: toIsoString(new Date())

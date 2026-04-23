@@ -4,12 +4,14 @@ import type { AuthContext } from "@/server/auth/session";
 import type { ThemePreference, SettingsResponse, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 import { hashSecret, verifySecret } from "@/server/auth/security";
 import { getDb } from "@/server/db/client";
-import { households, parentUsers } from "@/server/db/schema";
+import { children, parentUsers } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import { getDailyWatchStatus, normalizeDailyWatchTimezone } from "@/server/services/daily-watch-service";
 import { toIsoString } from "@/lib/utils";
+import { getSelectedChild } from "@/server/services/child-service";
 
 type ProfileSettingsPayload = {
+  childId: string;
   childName?: string;
   timeLimitEndBehavior?: TimeLimitEndBehavior;
   timeLimitSoundRepeatSeconds?: number;
@@ -17,6 +19,7 @@ type ProfileSettingsPayload = {
 };
 
 type DailyWatchLimitPayload = {
+  childId: string;
   enabled: boolean;
   limitMinutes: number;
   resetTime: string;
@@ -34,6 +37,7 @@ type PasswordPayload = {
 };
 
 type SettingsRow = {
+  childId: string;
   childName: string;
   email: string;
   passwordHash: string;
@@ -46,24 +50,45 @@ type SettingsRow = {
   dailyWatchResetTimezone: string;
 };
 
-async function getSettingsRow(auth: AuthContext) {
+async function resolveSettingsChildId(auth: AuthContext, childId?: string | null) {
+  if (childId) {
+    return childId;
+  }
+
+  const selectedChild = await getSelectedChild(auth.householdId, auth.selectedChildId);
+  if (!selectedChild) {
+    throw new HttpError("Create a child profile before changing settings.", 400);
+  }
+
+  return selectedChild.id;
+}
+
+async function getSettingsRow(auth: AuthContext, childId?: string | null) {
   const db = getDb();
+  const resolvedChildId = await resolveSettingsChildId(auth, childId);
   const [row] = await db
     .select({
-      childName: households.childName,
+      childId: children.id,
+      childName: children.name,
       email: parentUsers.email,
       passwordHash: parentUsers.passwordHash,
-      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior,
-      timeLimitSoundRepeatSeconds: parentUsers.timeLimitSoundRepeatSeconds,
-      theme: parentUsers.themePreference,
-      dailyWatchLimitEnabled: parentUsers.dailyWatchLimitEnabled,
-      dailyWatchLimitMinutes: parentUsers.dailyWatchLimitMinutes,
-      dailyWatchResetTime: parentUsers.dailyWatchResetTime,
-      dailyWatchResetTimezone: parentUsers.dailyWatchResetTimezone
+      timeLimitEndBehavior: children.timeLimitEndBehavior,
+      timeLimitSoundRepeatSeconds: children.timeLimitSoundRepeatSeconds,
+      theme: children.themePreference,
+      dailyWatchLimitEnabled: children.dailyWatchLimitEnabled,
+      dailyWatchLimitMinutes: children.dailyWatchLimitMinutes,
+      dailyWatchResetTime: children.dailyWatchResetTime,
+      dailyWatchResetTimezone: children.dailyWatchResetTimezone
     })
-    .from(parentUsers)
-    .innerJoin(households, eq(households.id, parentUsers.householdId))
-    .where(and(eq(parentUsers.id, auth.parentUserId), eq(parentUsers.householdId, auth.householdId)))
+    .from(children)
+    .innerJoin(parentUsers, eq(parentUsers.householdId, children.householdId))
+    .where(
+      and(
+        eq(children.id, resolvedChildId),
+        eq(children.householdId, auth.householdId),
+        eq(parentUsers.id, auth.parentUserId)
+      )
+    )
     .limit(1);
 
   if (!row) {
@@ -86,6 +111,7 @@ function serializeSettingsResponse(
   dailyWatch: Awaited<ReturnType<typeof getDailyWatchStatus>>
 ): SettingsResponse {
   return {
+    childId: row.childId,
     childName: row.childName,
     email: row.email,
     theme: normalizeTheme(row.theme),
@@ -104,7 +130,7 @@ function serializeSettingsResponse(
   };
 }
 
-async function maybeAdoptBrowserTimezone(auth: AuthContext, storedTimeZone: string, requestedTimeZone?: string | null) {
+async function maybeAdoptBrowserTimezone(childId: string, storedTimeZone: string, requestedTimeZone?: string | null) {
   const normalizedRequested = normalizeDailyWatchTimezone(requestedTimeZone);
 
   if (!requestedTimeZone || storedTimeZone !== "UTC" || normalizedRequested === "UTC") {
@@ -113,20 +139,20 @@ async function maybeAdoptBrowserTimezone(auth: AuthContext, storedTimeZone: stri
 
   const db = getDb();
   await db
-    .update(parentUsers)
+    .update(children)
     .set({
       dailyWatchResetTimezone: normalizedRequested,
       updatedAt: new Date()
     })
-    .where(eq(parentUsers.id, auth.parentUserId));
+    .where(eq(children.id, childId));
 
   return normalizedRequested;
 }
 
-export async function getSettings(auth: AuthContext, requestedTimeZone?: string | null) {
-  const row = await getSettingsRow(auth);
-  const resetTimezone = await maybeAdoptBrowserTimezone(auth, row.dailyWatchResetTimezone, requestedTimeZone);
-  const dailyWatch = await getDailyWatchStatus(auth.householdId, {
+export async function getSettings(auth: AuthContext, childId?: string | null, requestedTimeZone?: string | null) {
+  const row = await getSettingsRow(auth, childId);
+  const resetTimezone = await maybeAdoptBrowserTimezone(row.childId, row.dailyWatchResetTimezone, requestedTimeZone);
+  const dailyWatch = await getDailyWatchStatus(auth.householdId, row.childId, {
     enabled: row.dailyWatchLimitEnabled,
     limitMinutes: row.dailyWatchLimitMinutes,
     resetTime: row.dailyWatchResetTime,
@@ -149,46 +175,46 @@ export async function updateProfileSettings(auth: AuthContext, payload: ProfileS
   await db.transaction(async (tx) => {
     if (payload.childName) {
       await tx
-        .update(households)
+        .update(children)
         .set({
-          childName: payload.childName,
+          name: payload.childName,
           updatedAt: now
         })
-        .where(eq(households.id, auth.householdId));
+        .where(and(eq(children.id, payload.childId), eq(children.householdId, auth.householdId)));
     }
 
     if (payload.theme) {
       await tx
-        .update(parentUsers)
+        .update(children)
         .set({
           themePreference: payload.theme,
           updatedAt: now
         })
-        .where(eq(parentUsers.id, auth.parentUserId));
+        .where(and(eq(children.id, payload.childId), eq(children.householdId, auth.householdId)));
     }
 
     if (payload.timeLimitEndBehavior) {
       await tx
-        .update(parentUsers)
+        .update(children)
         .set({
           timeLimitEndBehavior: payload.timeLimitEndBehavior,
           updatedAt: now
         })
-        .where(eq(parentUsers.id, auth.parentUserId));
+        .where(and(eq(children.id, payload.childId), eq(children.householdId, auth.householdId)));
     }
 
     if (payload.timeLimitSoundRepeatSeconds !== undefined) {
       await tx
-        .update(parentUsers)
+        .update(children)
         .set({
           timeLimitSoundRepeatSeconds: payload.timeLimitSoundRepeatSeconds,
           updatedAt: now
         })
-        .where(eq(parentUsers.id, auth.parentUserId));
+        .where(and(eq(children.id, payload.childId), eq(children.householdId, auth.householdId)));
     }
   });
 
-  return getSettings(auth);
+  return getSettings(auth, payload.childId);
 }
 
 export async function updateDailyWatchLimit(auth: AuthContext, payload: DailyWatchLimitPayload) {
@@ -196,7 +222,7 @@ export async function updateDailyWatchLimit(auth: AuthContext, payload: DailyWat
   const resetTimezone = normalizeDailyWatchTimezone(payload.resetTimezone);
 
   await db
-    .update(parentUsers)
+    .update(children)
     .set({
       dailyWatchLimitEnabled: payload.enabled,
       dailyWatchLimitMinutes: payload.limitMinutes,
@@ -204,9 +230,9 @@ export async function updateDailyWatchLimit(auth: AuthContext, payload: DailyWat
       dailyWatchResetTimezone: resetTimezone,
       updatedAt: new Date()
     })
-    .where(eq(parentUsers.id, auth.parentUserId));
+    .where(and(eq(children.id, payload.childId), eq(children.householdId, auth.householdId)));
 
-  return getSettings(auth, resetTimezone);
+  return getSettings(auth, payload.childId, resetTimezone);
 }
 
 export async function updateEmail(auth: AuthContext, payload: EmailPayload) {

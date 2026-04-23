@@ -24,11 +24,33 @@ export const households = pgTable("households", {
   ...timestamps
 });
 
+export const children = pgTable(
+  "children",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    householdId: uuid("household_id").notNull(),
+    name: varchar("name", { length: 80 }).notNull(),
+    themePreference: varchar("theme_preference", { length: 16 }).notNull().default("pink"),
+    timeLimitEndBehavior: varchar("time_limit_end_behavior", { length: 16 }).notNull().default("sound"),
+    timeLimitSoundRepeatSeconds: integer("time_limit_sound_repeat_seconds").notNull().default(10),
+    dailyWatchLimitEnabled: boolean("daily_watch_limit_enabled").notNull().default(false),
+    dailyWatchLimitMinutes: integer("daily_watch_limit_minutes").notNull().default(60),
+    dailyWatchResetTime: varchar("daily_watch_reset_time", { length: 5 }).notNull().default("00:00"),
+    dailyWatchResetTimezone: varchar("daily_watch_reset_timezone", { length: 64 }).notNull().default("UTC"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps
+  },
+  (table) => ({
+    householdSortOrder: index("children_household_sort_order_idx").on(table.householdId, table.sortOrder)
+  })
+);
+
 export const parentUsers = pgTable(
   "parent_users",
   {
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     householdId: uuid("household_id").notNull(),
+    selectedChildId: uuid("selected_child_id"),
     email: varchar("email", { length: 191 }).notNull(),
     passwordHash: varchar("password_hash", { length: 255 }).notNull(),
     passcodeHash: varchar("passcode_hash", { length: 255 }).notNull(),
@@ -74,13 +96,24 @@ export const passcodeUnlockSessions = pgTable(
   })
 );
 
-export const playlists = pgTable("playlists", {
-  id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
-  householdId: uuid("household_id").notNull(),
-  name: varchar("name", { length: 80 }).notNull(),
-  sortOrder: integer("sort_order").notNull().default(0),
-  ...timestamps
-});
+export const playlists = pgTable(
+  "playlists",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
+    householdId: uuid("household_id").notNull(),
+    childId: uuid("child_id").notNull(),
+    name: varchar("name", { length: 80 }).notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps
+  },
+  (table) => ({
+    householdChildSortOrder: index("playlists_household_child_sort_order_idx").on(
+      table.householdId,
+      table.childId,
+      table.sortOrder
+    )
+  })
+);
 
 export const playlistVideos = pgTable(
   "playlist_videos",
@@ -110,6 +143,7 @@ export const playbackSessions = pgTable(
   {
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     householdId: uuid("household_id").notNull(),
+    childId: uuid("child_id").notNull(),
     playlistId: uuid("playlist_id").notNull(),
     watchSessionId: uuid("watch_session_id"),
     currentVideoId: uuid("current_video_id").notNull(),
@@ -135,6 +169,7 @@ export const watchSessions = pgTable(
   {
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     householdId: uuid("household_id").notNull(),
+    childId: uuid("child_id").notNull(),
     playlistId: uuid("playlist_id").notNull(),
     playlistName: varchar("playlist_name", { length: 80 }).notNull(),
     requestedTimeLimitMinutes: integer("requested_time_limit_minutes"),
@@ -149,7 +184,11 @@ export const watchSessions = pgTable(
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()
   },
   (table) => ({
-    householdStartedAt: index("watch_sessions_household_started_at_idx").on(table.householdId, table.startedAt)
+    householdChildStartedAt: index("watch_sessions_household_child_started_at_idx").on(
+      table.householdId,
+      table.childId,
+      table.startedAt
+    )
   })
 );
 
@@ -159,6 +198,7 @@ export const watchPlaybackIntervals = pgTable(
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     watchSessionId: uuid("watch_session_id").notNull(),
     householdId: uuid("household_id").notNull(),
+    childId: uuid("child_id").notNull(),
     playlistId: uuid("playlist_id").notNull(),
     playlistName: varchar("playlist_name", { length: 80 }).notNull(),
     playlistVideoId: uuid("playlist_video_id").notNull(),
@@ -172,8 +212,9 @@ export const watchPlaybackIntervals = pgTable(
   },
   (table) => ({
     sessionActive: index("watch_playback_intervals_session_active_idx").on(table.watchSessionId, table.endedAt),
-    householdStartedAt: index("watch_playback_intervals_household_started_at_idx").on(
+    householdChildStartedAt: index("watch_playback_intervals_household_child_started_at_idx").on(
       table.householdId,
+      table.childId,
       table.startedAt
     )
   })

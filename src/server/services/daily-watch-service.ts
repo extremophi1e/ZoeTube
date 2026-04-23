@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { getDb } from "@/server/db/client";
 import { watchSessions } from "@/server/db/schema";
@@ -176,10 +176,13 @@ function getWatchSessionEnd(session: typeof watchSessions.$inferSelect, now: Dat
   return new Date(Math.min(...candidates.map((date) => date.getTime())));
 }
 
-export async function getDailyWatchStatus(householdId: string, settings: DailyWatchSettings, now = new Date()) {
+export async function getDailyWatchStatus(householdId: string, childId: string, settings: DailyWatchSettings, now = new Date()) {
   const window = getDailyWatchWindow(now, settings.resetTime, settings.resetTimezone);
   const db = getDb();
-  const sessions = await db.select().from(watchSessions).where(eq(watchSessions.householdId, householdId));
+  const sessions = await db
+    .select()
+    .from(watchSessions)
+    .where(and(eq(watchSessions.householdId, householdId), eq(watchSessions.childId, childId)));
   let usedSeconds = 0;
 
   for (const session of sessions) {

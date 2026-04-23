@@ -154,7 +154,7 @@ export function SettingsScreen() {
     try {
       const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
         method: "PATCH",
-        body: JSON.stringify({ theme })
+        body: JSON.stringify({ childId: settings.childId, theme })
       });
       applySettings(response);
       setNotice("Theme updated.");
@@ -172,7 +172,7 @@ export function SettingsScreen() {
       async () => {
         const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
           method: "PATCH",
-          body: JSON.stringify({ childName: childNameDraft.trim() })
+          body: JSON.stringify({ childId: settings?.childId, childName: childNameDraft.trim() })
         });
         applySettings(response);
       },
@@ -193,6 +193,7 @@ export function SettingsScreen() {
         const response = await apiRequest<SettingsResponse>("/api/settings/daily-watch-limit", {
           method: "PATCH",
           body: JSON.stringify({
+            childId: settings?.childId,
             enabled: dailyEnabled,
             limitMinutes: minutes,
             resetTime: dailyResetTime,
@@ -224,7 +225,7 @@ export function SettingsScreen() {
     try {
       const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
         method: "PATCH",
-        body: JSON.stringify({ timeLimitEndBehavior: nextBehavior })
+        body: JSON.stringify({ childId: settings.childId, timeLimitEndBehavior: nextBehavior })
       });
       applySettings(response);
     } catch (actionError) {
@@ -258,7 +259,7 @@ export function SettingsScreen() {
     try {
       const response = await apiRequest<SettingsResponse>("/api/settings/profile", {
         method: "PATCH",
-        body: JSON.stringify({ timeLimitSoundRepeatSeconds: seconds })
+        body: JSON.stringify({ childId: settings.childId, timeLimitSoundRepeatSeconds: seconds })
       });
       applySettings(response);
     } catch (actionError) {
@@ -334,6 +335,16 @@ export function SettingsScreen() {
 
         {!isLoading && settings ? (
           <>
+            <section className="panel">
+              <p className="badge w-fit">Child settings</p>
+              <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
+                {settings.childName}&apos;s Settings
+              </h1>
+              <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
+                Theme, daily limits, and time&apos;s-up behavior only apply to this child profile.
+              </p>
+            </section>
+
             <section className="panel">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Theme</p>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -505,7 +516,8 @@ export function SettingsScreen() {
             </section>
 
             <section className="panel">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Email</p>
+              <p className="badge w-fit">Family account</p>
+              <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">Login email</h2>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-2">
                   <span className="text-sm font-medium text-[var(--color-ink)]">New email</span>
@@ -533,7 +545,7 @@ export function SettingsScreen() {
             </section>
 
             <section className="panel">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Password</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Family account password</p>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-2">
                   <span className="text-sm font-medium text-[var(--color-ink)]">Current password</span>

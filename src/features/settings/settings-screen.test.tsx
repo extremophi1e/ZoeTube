@@ -21,6 +21,7 @@ vi.mock("@/lib/client-api", () => ({
 }));
 
 const settings: SettingsResponse = {
+  childId: "11111111-1111-4111-8111-111111111111",
   childName: "Zoe",
   dailyWatch: {
     enabled: true,
@@ -75,7 +76,7 @@ describe("SettingsScreen", () => {
       expect(apiRequest).toHaveBeenLastCalledWith(
         "/api/settings/profile",
         expect.objectContaining({
-          body: JSON.stringify({ theme: "blue" }),
+          body: JSON.stringify({ childId: settings.childId, theme: "blue" }),
           method: "PATCH"
         })
       )

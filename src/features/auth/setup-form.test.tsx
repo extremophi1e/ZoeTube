@@ -8,7 +8,7 @@ describe("SetupForm", () => {
   it("keeps typed values in the controlled inputs", async () => {
     const user = userEvent.setup();
 
-    render(<SetupForm onSuccess={vi.fn()} />);
+    render(<SetupForm onLogin={vi.fn()} onSuccess={vi.fn()} />);
 
     const emailInput = screen.getByLabelText(/email/i);
     const passwordInput = screen.getByLabelText(/^password$/i);
@@ -21,7 +21,7 @@ describe("SetupForm", () => {
   });
 
   it("marks the signup password as a new password field", () => {
-    render(<SetupForm onSuccess={vi.fn()} />);
+    render(<SetupForm onLogin={vi.fn()} onSuccess={vi.fn()} />);
 
     expect(screen.getByLabelText(/^password$/i)).toHaveAttribute(
       "autocomplete",

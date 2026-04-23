@@ -1,7 +1,7 @@
 import { patchPlaylistPayloadSchema } from "@/lib/contracts/zoetube";
 import { requireAuthContext } from "@/server/auth/session";
-import { handleRouteError, ok, parseJsonBody } from "@/server/http";
-import { deletePlaylist, listPlaylists, renamePlaylist } from "@/server/services/playlist-service";
+import { handleRouteError, HttpError, ok, parseJsonBody } from "@/server/http";
+import { deletePlaylist, getPlaylistOwnedByHousehold, listPlaylists, renamePlaylist } from "@/server/services/playlist-service";
 
 type Context = {
   params: Promise<{
@@ -16,13 +16,14 @@ export async function PATCH(request: Request, context: Context) {
     const { playlistId } = await context.params;
 
     if (!payload.name) {
-      throw new Error("Playlist rename requires a name.");
+      throw new HttpError("Playlist rename requires a name.", 400);
     }
 
+    const playlist = await getPlaylistOwnedByHousehold(playlistId, auth.householdId, payload.childId);
     await renamePlaylist(auth.householdId, playlistId, payload.name);
 
     return ok({
-      playlists: await listPlaylists(auth.householdId)
+      playlists: await listPlaylists(auth.householdId, playlist.childId)
     });
   } catch (error) {
     return handleRouteError(error);
@@ -34,10 +35,11 @@ export async function DELETE(_: Request, context: Context) {
     const auth = await requireAuthContext();
     const { playlistId } = await context.params;
 
+    const playlist = await getPlaylistOwnedByHousehold(playlistId, auth.householdId);
     await deletePlaylist(auth.householdId, playlistId);
 
     return ok({
-      playlists: await listPlaylists(auth.householdId)
+      playlists: await listPlaylists(auth.householdId, playlist.childId)
     });
   } catch (error) {
     return handleRouteError(error);

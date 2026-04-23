@@ -2,9 +2,10 @@ import { count, eq } from "drizzle-orm";
 
 import type { LoginPayload, SetupPayload } from "@/lib/contracts/zoetube";
 import { getDb } from "@/server/db/client";
-import { households, parentUsers } from "@/server/db/schema";
+import { children, households, parentUsers } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import { hashSecret, verifySecret } from "@/server/auth/security";
+import { parseChildNames } from "@/server/services/child-service";
 import { selectThemeForChildName } from "@/server/services/theme-suggestion-service";
 
 export async function isConfigured() {
@@ -14,21 +15,29 @@ export async function isConfigured() {
 }
 
 export async function createInitialSetup(input: SetupPayload) {
-  if (await isConfigured()) {
-    throw new HttpError("ZoeTube has already been configured.", 409);
+  const db = getDb();
+  const email = input.email.toLowerCase();
+  const [existingUser] = await db
+    .select({ id: parentUsers.id })
+    .from(parentUsers)
+    .where(eq(parentUsers.email, email))
+    .limit(1);
+
+  if (existingUser) {
+    throw new HttpError("That email is already in use.", 409);
   }
 
-  const db = getDb();
   const passwordHash = await hashSecret(input.password);
   const passcodeHash = await hashSecret(input.passcode);
-  const themePreference = await selectThemeForChildName(input.childName);
+  const childNames = parseChildNames(input.childNames ?? input.childName ?? "");
+  const childThemes = await Promise.all(childNames.map((childName) => selectThemeForChildName(childName)));
 
   return db.transaction(async (tx) => {
     const [household] = await tx
       .insert(households)
       .values({
         name: input.householdName,
-        childName: input.childName
+        childName: childNames[0]
       })
       .returning({ id: households.id });
 
@@ -36,15 +45,37 @@ export async function createInitialSetup(input: SetupPayload) {
       .insert(parentUsers)
       .values({
         householdId: household.id,
-        email: input.email.toLowerCase(),
+        email,
         passwordHash,
         passcodeHash,
-        themePreference,
+        themePreference: childThemes[0],
         dailyWatchLimitEnabled: false,
         timeLimitEndBehavior: "sound",
         timeLimitSoundRepeatSeconds: 10
       })
       .returning({ id: parentUsers.id });
+
+    const createdChildren = await tx
+      .insert(children)
+      .values(
+        childNames.map((name, index) => ({
+          householdId: household.id,
+          name,
+          themePreference: childThemes[index],
+          dailyWatchLimitEnabled: false,
+          timeLimitEndBehavior: "sound",
+          timeLimitSoundRepeatSeconds: 10,
+          sortOrder: index
+        }))
+      )
+      .returning({ id: children.id });
+
+    await tx
+      .update(parentUsers)
+      .set({
+        selectedChildId: createdChildren[0].id
+      })
+      .where(eq(parentUsers.id, user.id));
 
     return {
       householdId: household.id,

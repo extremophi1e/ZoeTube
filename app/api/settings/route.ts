@@ -7,7 +7,7 @@ export async function GET(request: Request) {
     const auth = await requireAuthContext();
     const url = new URL(request.url);
 
-    return ok(await getSettings(auth, url.searchParams.get("timezone")));
+    return ok(await getSettings(auth, url.searchParams.get("childId"), url.searchParams.get("timezone")));
   } catch (error) {
     return handleRouteError(error);
   }

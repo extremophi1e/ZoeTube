@@ -5,13 +5,14 @@ import { startTransition, useState } from "react";
 import { apiRequest } from "@/lib/client-api";
 
 type SetupFormProps = {
+  onLogin: () => void;
   onSuccess: () => void | Promise<void>;
 };
 
-export function SetupForm({ onSuccess }: SetupFormProps) {
+export function SetupForm({ onLogin, onSuccess }: SetupFormProps) {
   const [form, setForm] = useState({
     householdName: "ZoeTube Home",
-    childName: "",
+    childNames: "",
     email: "",
     password: "",
     passcode: ""
@@ -43,8 +44,8 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
   return (
     <section className="panel mx-auto max-w-3xl">
       <div className="mb-8">
-        <p className="badge">First-run setup</p>
-        <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Setup your household</h1>
+        <p className="badge">Family signup</p>
+        <h1 className="mt-4 font-display text-5xl text-[var(--color-ink)]">Create your ZoeTube account</h1>
       </div>
 
       <form autoComplete="off" className="grid gap-4 md:grid-cols-2" onSubmit={handleSubmit}>
@@ -61,16 +62,17 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
           />
         </label>
         <label className="grid gap-2">
-          <span className="text-sm font-medium text-[var(--color-ink)]">Child name</span>
+          <span className="text-sm font-medium text-[var(--color-ink)]">Children</span>
           <input
             autoComplete="given-name"
             className="field"
-            name="childName"
-            value={form.childName}
-            onChange={(event) => setForm((current) => ({ ...current, childName: event.target.value }))}
-            placeholder="Child name"
+            name="childNames"
+            value={form.childNames}
+            onChange={(event) => setForm((current) => ({ ...current, childNames: event.target.value }))}
+            placeholder="Zoe, Leo"
             required
           />
+          <span className="text-xs text-[var(--color-ink-soft)]">Use commas to add multiple children.</span>
         </label>
         <label className="grid gap-2">
           <span className="text-sm font-medium text-[var(--color-ink)]">Email</span>
@@ -132,7 +134,10 @@ export function SetupForm({ onSuccess }: SetupFormProps) {
 
         <div className="mt-2 flex flex-wrap items-center gap-3 md:col-span-2">
           <button className="button-primary" disabled={isPending} type="submit">
-            {isPending ? "Creating ZoeTube..." : "Create household"}
+            {isPending ? "Creating ZoeTube..." : "Create account"}
+          </button>
+          <button className="button-secondary" disabled={isPending} onClick={onLogin} type="button">
+            Back to login
           </button>
         </div>
       </form>

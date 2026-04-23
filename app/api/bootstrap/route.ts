@@ -1,17 +1,18 @@
 import { ok, handleRouteError } from "@/server/http";
 import { resolveAuthContext, getPasscodeStatus } from "@/server/auth/session";
+import { getSelectedChild, listChildren, mapChild } from "@/server/services/child-service";
 import { getPlaybackSession } from "@/server/services/playback-service";
-import { isConfigured } from "@/server/services/setup-service";
 
 export async function GET() {
   try {
-    const configured = await isConfigured();
     const auth = await resolveAuthContext();
 
-    if (!configured || !auth) {
+    if (!auth) {
       return ok({
-        configured,
+        configured: true,
         authenticated: false,
+        children: [],
+        selectedChildId: null,
         childName: null,
         householdName: null,
         passcode: {
@@ -25,15 +26,23 @@ export async function GET() {
       });
     }
 
+    const [childRows, selectedChild] = await Promise.all([
+      listChildren(auth.householdId),
+      getSelectedChild(auth.householdId, auth.selectedChildId)
+    ]);
+    const selectedChildId = selectedChild?.id ?? null;
+
     return ok({
       configured: true,
       authenticated: true,
-      childName: auth.childName,
+      children: childRows,
+      selectedChildId,
+      childName: selectedChild?.name ?? null,
       householdName: auth.householdName,
       passcode: await getPasscodeStatus(auth.parentUserId),
-      theme: auth.theme,
-      timeLimitEndBehavior: auth.timeLimitEndBehavior,
-      timeLimitSoundRepeatSeconds: auth.timeLimitSoundRepeatSeconds,
+      theme: selectedChild ? mapChild(selectedChild).theme : "pink",
+      timeLimitEndBehavior: selectedChild?.timeLimitEndBehavior ?? "sound",
+      timeLimitSoundRepeatSeconds: selectedChild?.timeLimitSoundRepeatSeconds ?? 10,
       playback: await getPlaybackSession(auth.householdId)
     });
   } catch (error) {

@@ -1,5 +1,6 @@
 import { requireAuthContext } from "@/server/auth/session";
-import { handleRouteError, ok } from "@/server/http";
+import { handleRouteError, HttpError, ok } from "@/server/http";
+import { getSelectedChild } from "@/server/services/child-service";
 import { getWatchStats } from "@/server/services/watch-stats-service";
 
 export async function GET(request: Request) {
@@ -8,8 +9,18 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const requestedPage = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
     const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const requestedChildId = url.searchParams.get("childId");
+    const child = await getSelectedChild(auth.householdId, requestedChildId ?? auth.selectedChildId);
 
-    return ok(await getWatchStats(auth.householdId, url.searchParams.get("timezone"), page));
+    if (!child) {
+      throw new HttpError("Create a child profile before viewing watch stats.", 400);
+    }
+
+    return ok({
+      childId: child.id,
+      childName: child.name,
+      ...(await getWatchStats(auth.householdId, child.id, url.searchParams.get("timezone"), page))
+    });
   } catch (error) {
     return handleRouteError(error);
   }

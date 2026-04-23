@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push --force",
+    "db:push": "node scripts/ensure-family-children-schema.mjs && drizzle-kit push --force",
     "db:studio": "drizzle-kit studio",
     "docker:dev": "docker compose --env-file .env.docker -f docker-compose.dev.yml up --watch",
     "docker:dev:build": "docker compose --env-file .env.docker -f docker-compose.dev.yml up --build --watch",

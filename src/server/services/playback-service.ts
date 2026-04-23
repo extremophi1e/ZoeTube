@@ -5,7 +5,7 @@ import { computeTimeLimitEndsAtFromSeconds, isTimeLimitExpired } from "@/lib/tim
 import { timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { shuffleStartIndex, toIsoString, wrapIndex } from "@/lib/utils";
 import { getDb } from "@/server/db/client";
-import { parentUsers, playbackSessions, playlists, playlistVideos, watchSessions } from "@/server/db/schema";
+import { children, parentUsers, playbackSessions, playlists, playlistVideos, watchSessions } from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import {
   getDailyWatchStatus,
@@ -158,18 +158,25 @@ export async function selectPlaylistForPlayback(
   const now = new Date();
   const [settings] = await db
     .select({
-      dailyWatchLimitEnabled: parentUsers.dailyWatchLimitEnabled,
-      dailyWatchLimitMinutes: parentUsers.dailyWatchLimitMinutes,
-      dailyWatchResetTime: parentUsers.dailyWatchResetTime,
-      dailyWatchResetTimezone: parentUsers.dailyWatchResetTimezone,
-      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior
+      dailyWatchLimitEnabled: children.dailyWatchLimitEnabled,
+      dailyWatchLimitMinutes: children.dailyWatchLimitMinutes,
+      dailyWatchResetTime: children.dailyWatchResetTime,
+      dailyWatchResetTimezone: children.dailyWatchResetTimezone,
+      timeLimitEndBehavior: children.timeLimitEndBehavior
     })
-    .from(parentUsers)
-    .where(and(eq(parentUsers.id, parentUserId), eq(parentUsers.householdId, householdId)))
+    .from(children)
+    .innerJoin(parentUsers, eq(parentUsers.householdId, children.householdId))
+    .where(
+      and(
+        eq(children.id, playlist.childId),
+        eq(children.householdId, householdId),
+        eq(parentUsers.id, parentUserId)
+      )
+    )
     .limit(1);
 
   if (!settings) {
-    throw new HttpError("Parent account not found.", 404);
+    throw new HttpError("Child profile not found.", 404);
   }
 
   let resetTimezone = settings.dailyWatchResetTimezone;
@@ -177,16 +184,17 @@ export async function selectPlaylistForPlayback(
   if (options.dailyWatchResetTimezone && resetTimezone === "UTC" && requestedTimezone !== "UTC") {
     resetTimezone = requestedTimezone;
     await db
-      .update(parentUsers)
+      .update(children)
       .set({
         dailyWatchResetTimezone: resetTimezone,
         updatedAt: now
       })
-      .where(eq(parentUsers.id, parentUserId));
+      .where(and(eq(children.id, playlist.childId), eq(children.householdId, householdId)));
   }
 
   const dailyWatchStatus = await getDailyWatchStatus(
     householdId,
+    playlist.childId,
     {
       enabled: settings.dailyWatchLimitEnabled,
       limitMinutes: settings.dailyWatchLimitMinutes,
@@ -206,7 +214,7 @@ export async function selectPlaylistForPlayback(
   const timeLimitEndsAt =
     effectiveTimeLimitSeconds === null ? null : computeTimeLimitEndsAtFromSeconds(now, effectiveTimeLimitSeconds);
   const timeLimitMinutes = effectiveTimeLimitSeconds === null ? null : Math.ceil(effectiveTimeLimitSeconds / 60);
-  const watchSession = await createWatchSession(householdId, playlist.id, playlist.name, {
+  const watchSession = await createWatchSession(householdId, playlist.childId, playlist.id, playlist.name, {
     requestedTimeLimitMinutes,
     timeLimitSeconds: effectiveTimeLimitSeconds,
     timeLimitEndsAt,
@@ -221,6 +229,7 @@ export async function selectPlaylistForPlayback(
       .update(playbackSessions)
       .set({
         playlistId,
+        childId: playlist.childId,
         watchSessionId: watchSession.id,
         currentVideoId: currentVideo.id,
         currentIndex: normalizedStartIndex,
@@ -239,6 +248,7 @@ export async function selectPlaylistForPlayback(
   } else {
     await db.insert(playbackSessions).values({
       householdId,
+      childId: playlist.childId,
       playlistId,
       watchSessionId: watchSession.id,
       currentVideoId: currentVideo.id,

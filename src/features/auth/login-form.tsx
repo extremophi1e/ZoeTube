@@ -5,10 +5,11 @@ import { startTransition, useState } from "react";
 import { apiRequest } from "@/lib/client-api";
 
 type LoginFormProps = {
+  onSignup: () => void;
   onSuccess: () => void | Promise<void>;
 };
 
-export function LoginForm({ onSuccess }: LoginFormProps) {
+export function LoginForm({ onSignup, onSuccess }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +80,9 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
         <div className="mt-2 flex items-center gap-3">
           <button className="button-primary" disabled={isPending} type="submit">
             {isPending ? "Logging in..." : "Log in"}
+          </button>
+          <button className="button-secondary" disabled={isPending} onClick={onSignup} type="button">
+            Create account
           </button>
         </div>
       </form>

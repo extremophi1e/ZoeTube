@@ -12,6 +12,7 @@ import { SetupForm } from "@/features/auth/setup-form";
 export function AppShell() {
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const updateBootstrap = useCallback((nextBootstrap: BootstrapResponse | null) => {
     startTransition(() => {
       setBootstrap(nextBootstrap);
@@ -58,8 +59,12 @@ export function AppShell() {
           </section>
         ) : null}
 
-        {bootstrap && !bootstrap.configured ? <SetupForm onSuccess={loadBootstrap} /> : null}
-        {bootstrap && bootstrap.configured && !bootstrap.authenticated ? <LoginForm onSuccess={loadBootstrap} /> : null}
+        {bootstrap && !bootstrap.authenticated && authMode === "signup" ? (
+          <SetupForm onLogin={() => setAuthMode("login")} onSuccess={loadBootstrap} />
+        ) : null}
+        {bootstrap && !bootstrap.authenticated && authMode === "login" ? (
+          <LoginForm onSignup={() => setAuthMode("signup")} onSuccess={loadBootstrap} />
+        ) : null}
         {bootstrap && bootstrap.configured && bootstrap.authenticated ? (
           <DashboardShell bootstrap={bootstrap} onBootstrapUpdate={updateBootstrap} onRefresh={loadBootstrap} />
         ) : null}

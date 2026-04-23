@@ -18,6 +18,13 @@ export const playlistVideoSchema = z.object({
   sortOrder: z.number().int().nonnegative()
 });
 
+export const childSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  theme: themePreferenceSchema,
+  sortOrder: z.number().int().nonnegative()
+});
+
 export const playlistSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1).max(80),
@@ -67,6 +74,8 @@ export const passcodeStatusSchema = z.object({
 export const bootstrapResponseSchema = z.object({
   configured: z.boolean(),
   authenticated: z.boolean(),
+  children: z.array(childSchema),
+  selectedChildId: z.string().uuid().nullable(),
   childName: z.string().nullable(),
   householdName: z.string().nullable(),
   passcode: passcodeStatusSchema,
@@ -78,10 +87,14 @@ export const bootstrapResponseSchema = z.object({
 
 export const setupPayloadSchema = z.object({
   householdName: z.string().trim().min(2).max(80),
-  childName: z.string().trim().min(2).max(80),
+  childName: z.string().trim().min(2).max(80).optional(),
+  childNames: z.string().trim().min(2).max(500).optional(),
   email: z.string().trim().email(),
   password: z.string().min(8).max(128),
   passcode: z.string().regex(/^\d{4}$/)
+}).refine((payload) => payload.childNames || payload.childName, {
+  message: "Enter at least one child name.",
+  path: ["childNames"]
 });
 
 export const loginPayloadSchema = z.object({
@@ -94,10 +107,12 @@ export const passcodeUnlockPayloadSchema = z.object({
 });
 
 export const createPlaylistPayloadSchema = z.object({
+  childId: z.string().uuid(),
   name: z.string().trim().min(1).max(80)
 });
 
 export const patchPlaylistPayloadSchema = z.object({
+  childId: z.string().uuid().optional(),
   id: z.string().uuid().optional(),
   name: z.string().trim().min(1).max(80).optional(),
   orderedIds: z.array(z.string().uuid()).optional()
@@ -190,11 +205,21 @@ export const watchStatsDaySchema = z.object({
 });
 
 export const watchStatsResponseSchema = z.object({
+  childId: z.string().uuid(),
+  childName: z.string().min(1),
   days: z.array(watchStatsDaySchema),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
   totalDays: z.number().int().nonnegative(),
   totalPages: z.number().int().positive()
+});
+
+export const createChildrenPayloadSchema = z.object({
+  names: z.string().trim().min(2).max(500)
+});
+
+export const patchChildPayloadSchema = z.object({
+  name: z.string().trim().min(2).max(80)
 });
 
 export const dailyWatchStatusSchema = z.object({
@@ -209,6 +234,7 @@ export const dailyWatchStatusSchema = z.object({
 });
 
 export const settingsResponseSchema = z.object({
+  childId: z.string().uuid(),
   childName: z.string().min(1),
   email: z.string().email(),
   theme: themePreferenceSchema,
@@ -218,6 +244,7 @@ export const settingsResponseSchema = z.object({
 });
 
 export const patchProfileSettingsPayloadSchema = z.object({
+  childId: z.string().uuid(),
   childName: z.string().trim().min(2).max(80).optional(),
   timeLimitEndBehavior: timeLimitEndBehaviorSchema.optional(),
   timeLimitSoundRepeatSeconds: timeLimitSoundRepeatSecondsSchema.optional(),
@@ -225,6 +252,7 @@ export const patchProfileSettingsPayloadSchema = z.object({
 });
 
 export const patchDailyWatchLimitPayloadSchema = z.object({
+  childId: z.string().uuid(),
   enabled: z.boolean(),
   limitMinutes: z.number().int().min(1).max(1440),
   resetTime: resetTimeSchema,
@@ -242,6 +270,7 @@ export const patchPasswordPayloadSchema = z.object({
 });
 
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
+export type Child = z.infer<typeof childSchema>;
 export type Playlist = z.infer<typeof playlistSchema>;
 export type PlaybackSession = z.infer<typeof playbackSessionSchema>;
 export type PasscodeStatus = z.infer<typeof passcodeStatusSchema>;

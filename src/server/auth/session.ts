@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { and, eq } from "drizzle-orm";
 
-import type { ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 import { env } from "@/server/config/env";
 import { getDb } from "@/server/db/client";
 import { authSessions, households, parentUsers, passcodeUnlockSessions } from "@/server/db/schema";
@@ -21,12 +20,9 @@ const baseCookieOptions = {
 export type AuthContext = {
   householdId: string;
   householdName: string;
-  childName: string;
   parentUserId: string;
   email: string;
-  theme: ThemePreference;
-  timeLimitEndBehavior: TimeLimitEndBehavior;
-  timeLimitSoundRepeatSeconds: number;
+  selectedChildId: string | null;
 };
 
 async function deleteSessionRecord(table: typeof authSessions | typeof passcodeUnlockSessions, token: string) {
@@ -77,10 +73,7 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
       email: parentUsers.email,
       householdId: households.id,
       householdName: households.name,
-      childName: households.childName,
-      theme: parentUsers.themePreference,
-      timeLimitEndBehavior: parentUsers.timeLimitEndBehavior,
-      timeLimitSoundRepeatSeconds: parentUsers.timeLimitSoundRepeatSeconds,
+      selectedChildId: parentUsers.selectedChildId,
       expiresAt: authSessions.expiresAt
     })
     .from(authSessions)
@@ -101,17 +94,9 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
   return {
     householdId: record.householdId,
     householdName: record.householdName,
-    childName: record.childName,
     parentUserId: record.parentUserId,
     email: record.email,
-    theme: record.theme === "blue" ? "blue" : "pink",
-    timeLimitEndBehavior:
-      record.timeLimitEndBehavior === "sound" ||
-      record.timeLimitEndBehavior === "sound_screen" ||
-      record.timeLimitEndBehavior === "nothing"
-        ? record.timeLimitEndBehavior
-        : "screen",
-    timeLimitSoundRepeatSeconds: record.timeLimitSoundRepeatSeconds
+    selectedChildId: record.selectedChildId
   };
 }
 

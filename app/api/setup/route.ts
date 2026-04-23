@@ -3,12 +3,12 @@ import { NextResponse } from "next/server";
 import { setupPayloadSchema } from "@/lib/contracts/zoetube";
 import { applyAuthCookie, createAuthSession } from "@/server/auth/session";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
-import { createInitialSetup, isConfigured } from "@/server/services/setup-service";
+import { createInitialSetup } from "@/server/services/setup-service";
 
 export async function GET() {
   try {
     return ok({
-      configured: await isConfigured()
+      configured: true
     });
   } catch (error) {
     return handleRouteError(error);

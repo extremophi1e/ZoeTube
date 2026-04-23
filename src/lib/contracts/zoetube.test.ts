@@ -6,16 +6,20 @@ import {
   patchProfileSettingsPayloadSchema
 } from "@/lib/contracts/zoetube";
 
+const childId = "11111111-1111-4111-8111-111111111111";
+
 describe("settings contracts", () => {
   it("accepts supported profile theme and child name updates", () => {
     expect(
       patchProfileSettingsPayloadSchema.parse({
+        childId,
         childName: "Zoe",
         timeLimitEndBehavior: "sound_screen",
         timeLimitSoundRepeatSeconds: 30,
         theme: "blue"
       })
     ).toEqual({
+      childId,
       childName: "Zoe",
       timeLimitEndBehavior: "sound_screen",
       timeLimitSoundRepeatSeconds: 30,
@@ -26,14 +30,17 @@ describe("settings contracts", () => {
   it("validates repeat-sound seconds", () => {
     expect(
       patchProfileSettingsPayloadSchema.parse({
+        childId,
         timeLimitSoundRepeatSeconds: 0
       })
     ).toEqual({
+      childId,
       timeLimitSoundRepeatSeconds: 0
     });
 
     expect(() =>
       patchProfileSettingsPayloadSchema.parse({
+        childId,
         timeLimitSoundRepeatSeconds: -1
       })
     ).toThrow();
@@ -42,12 +49,14 @@ describe("settings contracts", () => {
   it("validates daily watch limit fields", () => {
     expect(
       patchDailyWatchLimitPayloadSchema.parse({
+        childId,
         enabled: true,
         limitMinutes: 60,
         resetTime: "00:00",
         resetTimezone: "America/Los_Angeles"
       })
     ).toEqual({
+      childId,
       enabled: true,
       limitMinutes: 60,
       resetTime: "00:00",
@@ -56,6 +65,7 @@ describe("settings contracts", () => {
 
     expect(() =>
       patchDailyWatchLimitPayloadSchema.parse({
+        childId,
         enabled: true,
         limitMinutes: 0,
         resetTime: "24:00",

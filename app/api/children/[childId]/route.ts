@@ -1,0 +1,25 @@
+import { patchChildPayloadSchema } from "@/lib/contracts/zoetube";
+import { requireAuthContext } from "@/server/auth/session";
+import { renameChild } from "@/server/services/child-service";
+import { getSettings } from "@/server/services/settings-service";
+import { handleRouteError, ok, parseJsonBody } from "@/server/http";
+
+type ChildRouteContext = {
+  params: Promise<{
+    childId: string;
+  }>;
+};
+
+export async function PATCH(request: Request, context: ChildRouteContext) {
+  try {
+    const auth = await requireAuthContext();
+    const payload = await parseJsonBody(request, patchChildPayloadSchema);
+    const { childId } = await context.params;
+
+    await renameChild(auth.householdId, childId, payload.name);
+
+    return ok(await getSettings(auth, childId));
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}

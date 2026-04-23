@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
-import type { AiSearchCandidate, BootstrapResponse, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
+import type { AiSearchCandidate, BootstrapResponse, Child, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
 import { primeGoodbyeSound, shouldPlayTimeLimitSound } from "@/lib/client-sound";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, TIME_LIMIT_PRESET_MINUTES } from "@/lib/time-limit";
 import {
@@ -142,11 +142,18 @@ function resolveDashboardEffectiveTimeLimitSeconds(
 
 export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: DashboardShellProps) {
   const router = useRouter();
-  const dashboardTitle = bootstrap.childName ? `${bootstrap.childName}'s Playlists` : "Playlists";
+  const [children, setChildren] = useState<Child[]>(bootstrap.children);
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(bootstrap.selectedChildId);
+  const selectedChild = useMemo(
+    () => children.find((child) => child.id === selectedChildId) ?? children[0] ?? null,
+    [children, selectedChildId]
+  );
+  const dashboardTitle = selectedChild ? `${selectedChild.name}'s Playlists` : "Playlists";
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
+  const [createChildOpen, setCreateChildOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
   const [playlistStartTarget, setPlaylistStartTarget] = useState<Playlist | null>(null);
   const [playlistStartSettings, setPlaylistStartSettings] = useState<SettingsResponse | null>(null);
@@ -159,6 +166,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
+  const [newChildNames, setNewChildNames] = useState("");
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [manualVideoSource, setManualVideoSource] = useState("");
   const [aiQuery, setAiQuery] = useState("");
@@ -174,12 +182,23 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const previousEditedPlaylistIdRef = useRef<string | null>(null);
 
   const loadPlaylists = useCallback(async () => {
-    const data = await apiRequest<{ playlists: Playlist[] }>("/api/playlists");
+    if (!selectedChild?.id) {
+      startTransition(() => {
+        setPlaylists([]);
+        setSelectedPlaylistId(null);
+        setIsEditorOpen(false);
+      });
+      return;
+    }
+
+    const data = await apiRequest<{ playlists: Playlist[] }>(
+      `/api/playlists?childId=${encodeURIComponent(selectedChild.id)}`
+    );
     startTransition(() => {
       setPlaylists(data.playlists);
       setSelectedPlaylistId((current) => (current && data.playlists.some((playlist) => playlist.id === current) ? current : null));
     });
-  }, []);
+  }, [selectedChild?.id]);
 
   useEffect(() => {
     void loadPlaylists();
@@ -190,11 +209,27 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   }, [bootstrap.playback]);
 
   useEffect(() => {
+    setChildren(bootstrap.children);
+    setSelectedChildId(bootstrap.selectedChildId ?? bootstrap.children[0]?.id ?? null);
+  }, [bootstrap.children, bootstrap.selectedChildId]);
+
+  useEffect(() => {
     const pendingError = readDashboardError();
     if (pendingError) {
       setError(pendingError);
     }
   }, []);
+
+  useEffect(() => {
+    setSelectedPlaylistId(null);
+    setIsEditorOpen(false);
+    setRenameDraft("");
+    setManualVideoSource("");
+    setAiQuery("");
+    setAiResults([]);
+    setSelectedAiIds([]);
+    setAiWarning(null);
+  }, [selectedChildId]);
 
   useEffect(() => {
     const editedPlaylistId = isEditorOpen ? selectedPlaylistId : null;
@@ -322,7 +357,86 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       : selectedPlaylist.name
     : "";
 
+  async function selectChildAction(childId: string) {
+    if (childId === selectedChildId) {
+      return;
+    }
+
+    const previousChildId = selectedChildId;
+    const nextChild = children.find((child) => child.id === childId);
+
+    startTransition(() => {
+      setError(null);
+      setSelectedChildId(childId);
+      setSelectedPlaylistId(null);
+      setIsEditorOpen(false);
+      setPlaylists([]);
+    });
+
+    if (nextChild) {
+      document.documentElement.dataset.theme = nextChild.theme;
+    }
+
+    try {
+      await apiRequest(`/api/children/${childId}/select`, {
+        method: "POST"
+      });
+      await onRefresh();
+    } catch (actionError) {
+      startTransition(() => {
+        setSelectedChildId(previousChildId);
+        setError(actionError instanceof Error ? actionError.message : "Unable to switch child profile.");
+      });
+      const previousChild = children.find((child) => child.id === previousChildId);
+      if (previousChild) {
+        document.documentElement.dataset.theme = previousChild.theme;
+      }
+    }
+  }
+
+  async function createChildAction() {
+    const names = newChildNames.trim();
+    if (names.length < 2) {
+      return;
+    }
+
+    setError(null);
+    setIsBusy(true);
+    setBusyAction("create-child");
+
+    try {
+      const response = await apiRequest<{ children: Child[] }>("/api/children", {
+        method: "POST",
+        body: JSON.stringify({ names })
+      });
+      const createdChild = response.children[0];
+      const nextChildren = [...children, ...response.children].sort((left, right) => left.sortOrder - right.sortOrder);
+
+      startTransition(() => {
+        setChildren(nextChildren);
+        setCreateChildOpen(false);
+        setNewChildNames("");
+      });
+
+      if (createdChild) {
+        await selectChildAction(createdChild.id);
+      } else {
+        await onRefresh();
+      }
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Unable to create child profile.");
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
+    }
+  }
+
   async function createPlaylistAction() {
+    if (!selectedChild?.id) {
+      setError("Create a child profile before adding playlists.");
+      return;
+    }
+
     const trimmedName = newPlaylistName.trim();
     if (!trimmedName) {
       return;
@@ -358,7 +472,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       await withProtectedAction(async () => {
         const response = await apiRequest<{ playlists: Playlist[] }>("/api/playlists", {
           method: "POST",
-          body: JSON.stringify({ name: trimmedName })
+          body: JSON.stringify({ childId: selectedChild.id, name: trimmedName })
         });
 
         syncPlaylists(response.playlists, response.playlists.at(-1)?.id ?? null);
@@ -578,7 +692,14 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   }
 
   async function reorderPlaylistsAction(fromIndex: number, toIndex: number) {
-    if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= playlists.length || toIndex >= playlists.length) {
+    if (
+      !selectedChild?.id ||
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= playlists.length ||
+      toIndex >= playlists.length
+    ) {
       return;
     }
 
@@ -599,7 +720,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       await withProtectedAction(async () => {
         const response = await apiRequest<{ playlists: Playlist[] }>("/api/playlists", {
           method: "PATCH",
-          body: JSON.stringify({ orderedIds: optimisticPlaylists.map((playlist) => playlist.id) })
+          body: JSON.stringify({ childId: selectedChild.id, orderedIds: optimisticPlaylists.map((playlist) => playlist.id) })
         });
 
         syncPlaylists(response.playlists, selectedPlaylistId);
@@ -820,7 +941,14 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setPlaylistStartSettingsLoading(true);
     setPlaylistStartTarget(playlist);
 
-    void apiRequest<SettingsResponse>(`/api/settings?timezone=${encodeURIComponent(timeZone)}`)
+    const params = new URLSearchParams({
+      timezone: timeZone
+    });
+    if (selectedChild?.id) {
+      params.set("childId", selectedChild.id);
+    }
+
+    void apiRequest<SettingsResponse>(`/api/settings?${params.toString()}`)
       .then((settings) => {
         setPlaylistStartSettings(settings);
       })
@@ -899,7 +1027,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     closePlaylistStartSheet();
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
-    if (shouldPlayTimeLimitSound(bootstrap.timeLimitEndBehavior)) {
+    if (shouldPlayTimeLimitSound(playlistStartSettings?.timeLimitEndBehavior ?? bootstrap.timeLimitEndBehavior)) {
       void primeGoodbyeSound();
     }
     if (!isStandaloneDisplayMode()) {
@@ -1028,6 +1156,56 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
               >
                 {busyAction === "create-playlist" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
                 Create playlist
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {createChildOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setCreateChildOpen(false)}
+        >
+          <div
+            className="panel w-full max-w-md"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Add child profiles</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              Enter one child name, or separate multiple names with commas.
+            </p>
+
+            <input
+              autoFocus
+              className="field mt-6"
+              onChange={(event) => setNewChildNames(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !isBusy && newChildNames.trim().length >= 2) {
+                  event.preventDefault();
+                  void createChildAction();
+                }
+              }}
+              placeholder="Zoe, Leo"
+              value={newChildNames}
+            />
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                className="button-secondary"
+                onClick={() => setCreateChildOpen(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="button-primary"
+                disabled={isBusy || newChildNames.trim().length < 2}
+                onClick={() => void createChildAction()}
+                type="button"
+              >
+                {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Add child
               </button>
             </div>
           </div>
@@ -1284,6 +1462,45 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         <div className="pr-20 pt-1 sm:pr-24">
           <h1 className="font-display text-4xl leading-tight text-[var(--color-ink)] sm:text-5xl">{dashboardTitle}</h1>
         </div>
+
+        <div className="panel p-3 sm:p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {children.map((child) => {
+              const isSelected = child.id === selectedChild?.id;
+              return (
+                <button
+                  className={`rounded-full border px-4 py-2 text-sm font-semibold transition hover:-translate-y-0.5 ${
+                    isSelected
+                      ? "border-[var(--color-sun)] bg-[color:color-mix(in_oklab,var(--color-sun)_16%,white)] text-[var(--color-ink)] shadow-[0_10px_22px_rgba(74,41,95,0.08)]"
+                      : "border-white/70 bg-white/70 text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
+                  }`}
+                  disabled={isBusy && busyAction === "select-child"}
+                  key={child.id}
+                  onClick={() => void selectChildAction(child.id)}
+                  type="button"
+                >
+                  {child.name}
+                </button>
+              );
+            })}
+            <button
+              className="rounded-full border border-dashed border-[var(--color-sun)]/50 bg-white/55 px-4 py-2 text-sm font-semibold text-[var(--color-ink)] transition hover:-translate-y-0.5 hover:bg-white/80"
+              onClick={() => {
+                setError(null);
+                setNewChildNames("");
+                setCreateChildOpen(true);
+              }}
+              type="button"
+            >
+              <Plus className="mr-1 inline size-4" />
+              Child
+            </button>
+          </div>
+          <p className="mt-3 text-xs text-[var(--color-ink-soft)]">
+            Playlists, themes, timers, and stats are separate for each child.
+          </p>
+        </div>
+
         <div className="panel">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">

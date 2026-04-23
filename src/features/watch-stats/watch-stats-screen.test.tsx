@@ -27,6 +27,8 @@ describe("WatchStatsScreen", () => {
 
   it("renders date-grouped stats with thumbnails and watch times", async () => {
     vi.mocked(apiRequest).mockResolvedValue({
+      childId: "11111111-1111-4111-8111-111111111111",
+      childName: "Zoe",
       days: [
         {
           date: "2026-04-21",
@@ -53,7 +55,15 @@ describe("WatchStatsScreen", () => {
 
   it("navigates back to the dashboard", async () => {
     const user = userEvent.setup();
-    vi.mocked(apiRequest).mockResolvedValue({ days: [], page: 1, pageSize: 10, totalDays: 0, totalPages: 1 });
+    vi.mocked(apiRequest).mockResolvedValue({
+      childId: "11111111-1111-4111-8111-111111111111",
+      childName: "Zoe",
+      days: [],
+      page: 1,
+      pageSize: 10,
+      totalDays: 0,
+      totalPages: 1
+    });
 
     render(<WatchStatsScreen />);
     await waitFor(() => expect(apiRequest).toHaveBeenCalled());
@@ -65,9 +75,33 @@ describe("WatchStatsScreen", () => {
   it("only shows pagination when there are more than 10 days of stats", async () => {
     const user = userEvent.setup();
     vi.mocked(apiRequest)
-      .mockResolvedValueOnce({ days: [], page: 1, pageSize: 10, totalDays: 10, totalPages: 1 })
-      .mockResolvedValueOnce({ days: [], page: 1, pageSize: 10, totalDays: 11, totalPages: 2 })
-      .mockResolvedValueOnce({ days: [], page: 2, pageSize: 10, totalDays: 11, totalPages: 2 });
+      .mockResolvedValueOnce({
+        childId: "11111111-1111-4111-8111-111111111111",
+        childName: "Zoe",
+        days: [],
+        page: 1,
+        pageSize: 10,
+        totalDays: 10,
+        totalPages: 1
+      })
+      .mockResolvedValueOnce({
+        childId: "11111111-1111-4111-8111-111111111111",
+        childName: "Zoe",
+        days: [],
+        page: 1,
+        pageSize: 10,
+        totalDays: 11,
+        totalPages: 2
+      })
+      .mockResolvedValueOnce({
+        childId: "11111111-1111-4111-8111-111111111111",
+        childName: "Zoe",
+        days: [],
+        page: 2,
+        pageSize: 10,
+        totalDays: 11,
+        totalPages: 2
+      });
 
     const firstRender = render(<WatchStatsScreen />);
 

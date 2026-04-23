@@ -184,6 +184,7 @@ async function getActiveInterval(householdId: string, watchSessionId: string) {
 
 export async function createWatchSession(
   householdId: string,
+  childId: string,
   playlistId: string,
   playlistName: string,
   options: CreateWatchSessionOptions = {}
@@ -194,6 +195,7 @@ export async function createWatchSession(
     .insert(watchSessions)
     .values({
       householdId,
+      childId,
       playlistId,
       playlistName,
       requestedTimeLimitMinutes: options.requestedTimeLimitMinutes ?? null,
@@ -287,6 +289,7 @@ export async function recordWatchHeartbeat(householdId: string, payload: WatchHe
 
     await tx.insert(watchPlaybackIntervals).values({
       householdId,
+      childId: session.childId,
       watchSessionId: session.id,
       playlistId: session.playlistId,
       playlistName: session.playlistName,
@@ -380,7 +383,12 @@ function addIntervalToDays(
   }
 }
 
-export async function getWatchStats(householdId: string, requestedTimeZone: string | null | undefined, requestedPage = 1) {
+export async function getWatchStats(
+  householdId: string,
+  childId: string,
+  requestedTimeZone: string | null | undefined,
+  requestedPage = 1
+) {
   const db = getDb();
   const timeZone = normalizeStatsTimeZone(requestedTimeZone);
   const now = new Date();
@@ -390,12 +398,12 @@ export async function getWatchStats(householdId: string, requestedTimeZone: stri
     db
       .select()
       .from(watchSessions)
-      .where(eq(watchSessions.householdId, householdId))
+      .where(and(eq(watchSessions.householdId, householdId), eq(watchSessions.childId, childId)))
       .orderBy(desc(watchSessions.startedAt)),
     db
       .select()
       .from(watchPlaybackIntervals)
-      .where(eq(watchPlaybackIntervals.householdId, householdId))
+      .where(and(eq(watchPlaybackIntervals.householdId, householdId), eq(watchPlaybackIntervals.childId, childId)))
       .orderBy(asc(watchPlaybackIntervals.startedAt))
   ]);
 
