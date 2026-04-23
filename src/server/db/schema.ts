@@ -1,6 +1,8 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import {
   boolean,
+  customType,
   doublePrecision,
   integer,
   index,
@@ -17,6 +19,12 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { mode: "date" }).defaultNow().notNull()
 };
 
+const bytea = customType<{ data: Buffer }>({
+  dataType() {
+    return "bytea";
+  }
+});
+
 export const households = pgTable("households", {
   id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
   name: varchar("name", { length: 80 }).notNull(),
@@ -30,6 +38,9 @@ export const children = pgTable(
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     householdId: uuid("household_id").notNull(),
     name: varchar("name", { length: 80 }).notNull(),
+    avatarData: bytea("avatar_data"),
+    avatarMimeType: varchar("avatar_mime_type", { length: 64 }),
+    avatarUpdatedAt: timestamp("avatar_updated_at", { mode: "date" }),
     themePreference: varchar("theme_preference", { length: 16 }).notNull().default("pink"),
     timeLimitEndBehavior: varchar("time_limit_end_behavior", { length: 16 }).notNull().default("sound"),
     timeLimitSoundRepeatSeconds: integer("time_limit_sound_repeat_seconds").notNull().default(10),

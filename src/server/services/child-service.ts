@@ -1,5 +1,7 @@
+import { Buffer } from "node:buffer";
 import { and, asc, desc, eq } from "drizzle-orm";
 
+import { buildChildAvatarUrl } from "@/lib/child-avatar";
 import type { Child, ThemePreference } from "@/lib/contracts/zoetube";
 import { getDb } from "@/server/db/client";
 import { children, parentUsers } from "@/server/db/schema";
@@ -45,6 +47,7 @@ export function mapChild(row: typeof children.$inferSelect): Child {
   return {
     id: row.id,
     name: row.name,
+    avatarUrl: buildChildAvatarUrl(row.id, row.avatarUpdatedAt, Boolean(row.avatarMimeType && row.avatarUpdatedAt)),
     sortOrder: row.sortOrder,
     theme: normalizeTheme(row.themePreference)
   };
@@ -160,6 +163,47 @@ export async function renameChild(householdId: string, childId: string, name: st
     .set({
       name,
       updatedAt: new Date()
+    })
+    .where(and(eq(children.id, childId), eq(children.householdId, householdId)));
+}
+
+export async function getChildAvatar(householdId: string, childId: string) {
+  const db = getDb();
+  const [child] = await db
+    .select({
+      avatarData: children.avatarData,
+      avatarMimeType: children.avatarMimeType
+    })
+    .from(children)
+    .where(and(eq(children.id, childId), eq(children.householdId, householdId)))
+    .limit(1);
+
+  if (!child) {
+    throw new HttpError("Child not found.", 404);
+  }
+
+  if (!child.avatarData || !child.avatarMimeType) {
+    throw new HttpError("Avatar not found.", 404);
+  }
+
+  return {
+    data: Buffer.from(child.avatarData),
+    mimeType: child.avatarMimeType
+  };
+}
+
+export async function saveChildAvatar(householdId: string, childId: string, avatarData: Buffer, avatarMimeType: string) {
+  await getChild(householdId, childId);
+  const db = getDb();
+  const now = new Date();
+
+  await db
+    .update(children)
+    .set({
+      avatarData,
+      avatarMimeType,
+      avatarUpdatedAt: now,
+      updatedAt: now
     })
     .where(and(eq(children.id, childId), eq(children.householdId, householdId)));
 }

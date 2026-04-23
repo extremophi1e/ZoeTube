@@ -21,6 +21,7 @@ export const playlistVideoSchema = z.object({
 export const childSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
+  avatarUrl: z.string().min(1).nullable(),
   theme: themePreferenceSchema,
   sortOrder: z.number().int().nonnegative()
 });
@@ -236,6 +237,7 @@ export const dailyWatchStatusSchema = z.object({
 export const settingsResponseSchema = z.object({
   childId: z.string().uuid(),
   childName: z.string().min(1),
+  avatarUrl: z.string().min(1).nullable(),
   email: z.string().email(),
   theme: themePreferenceSchema,
   timeLimitEndBehavior: timeLimitEndBehaviorSchema,

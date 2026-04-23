@@ -20,6 +20,7 @@ import {
 } from "@/lib/optimistic-playback";
 import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
 import { formatDuration } from "@/lib/utils";
+import { ChildAvatar } from "@/features/children/child-avatar";
 import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
 type DashboardShellProps = {
@@ -153,7 +154,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
-  const [createChildOpen, setCreateChildOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
   const [playlistStartTarget, setPlaylistStartTarget] = useState<Playlist | null>(null);
   const [playlistStartSettings, setPlaylistStartSettings] = useState<SettingsResponse | null>(null);
@@ -166,7 +166,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
-  const [newChildNames, setNewChildNames] = useState("");
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [manualVideoSource, setManualVideoSource] = useState("");
   const [aiQuery, setAiQuery] = useState("");
@@ -391,43 +390,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       if (previousChild) {
         document.documentElement.dataset.theme = previousChild.theme;
       }
-    }
-  }
-
-  async function createChildAction() {
-    const names = newChildNames.trim();
-    if (names.length < 2) {
-      return;
-    }
-
-    setError(null);
-    setIsBusy(true);
-    setBusyAction("create-child");
-
-    try {
-      const response = await apiRequest<{ children: Child[] }>("/api/children", {
-        method: "POST",
-        body: JSON.stringify({ names })
-      });
-      const createdChild = response.children[0];
-      const nextChildren = [...children, ...response.children].sort((left, right) => left.sortOrder - right.sortOrder);
-
-      startTransition(() => {
-        setChildren(nextChildren);
-        setCreateChildOpen(false);
-        setNewChildNames("");
-      });
-
-      if (createdChild) {
-        await selectChildAction(createdChild.id);
-      } else {
-        await onRefresh();
-      }
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Unable to create child profile.");
-    } finally {
-      setIsBusy(false);
-      setBusyAction(null);
     }
   }
 
@@ -1162,56 +1124,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
       ) : null}
 
-      {createChildOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
-          onClick={() => setCreateChildOpen(false)}
-        >
-          <div
-            className="panel w-full max-w-md"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 className="font-display text-4xl text-[var(--color-ink)]">Add child profiles</h2>
-            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-              Enter one child name, or separate multiple names with commas.
-            </p>
-
-            <input
-              autoFocus
-              className="field mt-6"
-              onChange={(event) => setNewChildNames(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !isBusy && newChildNames.trim().length >= 2) {
-                  event.preventDefault();
-                  void createChildAction();
-                }
-              }}
-              placeholder="Zoe, Leo"
-              value={newChildNames}
-            />
-
-            <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                className="button-secondary"
-                onClick={() => setCreateChildOpen(false)}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
-                className="button-primary"
-                disabled={isBusy || newChildNames.trim().length < 2}
-                onClick={() => void createChildAction()}
-                type="button"
-              >
-                {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
-                Add child
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {deletePlaylistOpen && selectedPlaylist ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
@@ -1464,41 +1376,38 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
 
         <div className="panel p-3 sm:p-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {children.map((child) => {
               const isSelected = child.id === selectedChild?.id;
               return (
                 <button
-                  className={`rounded-full border px-4 py-2 text-sm font-semibold transition hover:-translate-y-0.5 ${
+                  className={`group flex min-w-[5.75rem] shrink-0 flex-col items-center gap-2 rounded-[1.7rem] px-2 py-3 text-center transition hover:-translate-y-0.5 ${
                     isSelected
-                      ? "border-[var(--color-sun)] bg-[color:color-mix(in_oklab,var(--color-sun)_16%,white)] text-[var(--color-ink)] shadow-[0_10px_22px_rgba(74,41,95,0.08)]"
-                      : "border-white/70 bg-white/70 text-[var(--color-ink-soft)] hover:text-[var(--color-ink)]"
+                      ? "bg-[color:color-mix(in_oklab,var(--color-sun)_12%,white)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.08)]"
+                      : "bg-white/45 text-[var(--color-ink-soft)] hover:bg-white/70 hover:text-[var(--color-ink)]"
                   }`}
                   disabled={isBusy && busyAction === "select-child"}
                   key={child.id}
                   onClick={() => void selectChildAction(child.id)}
                   type="button"
                 >
-                  {child.name}
+                  <ChildAvatar
+                    avatarUrl={child.avatarUrl}
+                    className={`size-[4.5rem] transition sm:size-20 ${
+                      isSelected
+                        ? "border-[var(--color-sun)] ring-4 ring-[color:color-mix(in_oklab,var(--color-sun)_24%,white)]"
+                        : "border-white/80 group-hover:border-[var(--color-sun)]/60"
+                    }`}
+                    fallbackClassName="text-3xl sm:text-4xl"
+                    name={child.name}
+                  />
+                  <span className={`max-w-full break-words text-xs font-semibold leading-4 ${isSelected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-soft)]"}`}>
+                    {child.name}
+                  </span>
                 </button>
               );
             })}
-            <button
-              className="rounded-full border border-dashed border-[var(--color-sun)]/50 bg-white/55 px-4 py-2 text-sm font-semibold text-[var(--color-ink)] transition hover:-translate-y-0.5 hover:bg-white/80"
-              onClick={() => {
-                setError(null);
-                setNewChildNames("");
-                setCreateChildOpen(true);
-              }}
-              type="button"
-            >
-              <Plus className="mr-1 inline size-4" />
-              Child
-            </button>
           </div>
-          <p className="mt-3 text-xs text-[var(--color-ink-soft)]">
-            Playlists, themes, timers, and stats are separate for each child.
-          </p>
         </div>
 
         <div className="panel">

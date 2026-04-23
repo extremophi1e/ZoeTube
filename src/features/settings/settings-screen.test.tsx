@@ -23,6 +23,7 @@ vi.mock("@/lib/client-api", () => ({
 const settings: SettingsResponse = {
   childId: "11111111-1111-4111-8111-111111111111",
   childName: "Zoe",
+  avatarUrl: null,
   dailyWatch: {
     enabled: true,
     limitMinutes: 60,
@@ -52,6 +53,8 @@ describe("SettingsScreen", () => {
     render(<SettingsScreen />);
 
     expect(await screen.findByDisplayValue("Zoe")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /upload avatar/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /child/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /dashboard/i }));
     expect(push).toHaveBeenCalledWith("/");

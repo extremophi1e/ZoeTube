@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  childSchema,
   patchDailyWatchLimitPayloadSchema,
   patchPasswordPayloadSchema,
   patchProfileSettingsPayloadSchema
@@ -9,6 +10,24 @@ import {
 const childId = "11111111-1111-4111-8111-111111111111";
 
 describe("settings contracts", () => {
+  it("accepts child avatar urls in child summaries", () => {
+    expect(
+      childSchema.parse({
+        id: childId,
+        name: "Zoe",
+        avatarUrl: "/api/children/111/avatar?v=123",
+        theme: "pink",
+        sortOrder: 0
+      })
+    ).toEqual({
+      id: childId,
+      name: "Zoe",
+      avatarUrl: "/api/children/111/avatar?v=123",
+      theme: "pink",
+      sortOrder: 0
+    });
+  });
+
   it("accepts supported profile theme and child name updates", () => {
     expect(
       patchProfileSettingsPayloadSchema.parse({

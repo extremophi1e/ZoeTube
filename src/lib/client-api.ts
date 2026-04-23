@@ -7,12 +7,16 @@ type ApiEnvelope<T> = {
 };
 
 export async function apiRequest<T>(input: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers ?? {});
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
+
+  if (!isFormData && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
   const response = await fetch(input, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {})
-    }
+    headers
   });
 
   const payload = (await response.json()) as ApiEnvelope<T>;

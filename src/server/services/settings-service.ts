@@ -1,5 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 
+import { buildChildAvatarUrl } from "@/lib/child-avatar";
 import type { AuthContext } from "@/server/auth/session";
 import type { ThemePreference, SettingsResponse, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
 import { hashSecret, verifySecret } from "@/server/auth/security";
@@ -39,6 +40,8 @@ type PasswordPayload = {
 type SettingsRow = {
   childId: string;
   childName: string;
+  avatarMimeType: string | null;
+  avatarUpdatedAt: Date | null;
   email: string;
   passwordHash: string;
   timeLimitEndBehavior: string;
@@ -70,6 +73,8 @@ async function getSettingsRow(auth: AuthContext, childId?: string | null) {
     .select({
       childId: children.id,
       childName: children.name,
+      avatarMimeType: children.avatarMimeType,
+      avatarUpdatedAt: children.avatarUpdatedAt,
       email: parentUsers.email,
       passwordHash: parentUsers.passwordHash,
       timeLimitEndBehavior: children.timeLimitEndBehavior,
@@ -113,6 +118,7 @@ function serializeSettingsResponse(
   return {
     childId: row.childId,
     childName: row.childName,
+    avatarUrl: buildChildAvatarUrl(row.childId, row.avatarUpdatedAt, Boolean(row.avatarMimeType && row.avatarUpdatedAt)),
     email: row.email,
     theme: normalizeTheme(row.theme),
     timeLimitEndBehavior: normalizeTimeLimitEndBehavior(row.timeLimitEndBehavior),

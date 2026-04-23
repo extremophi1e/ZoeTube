@@ -1,14 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LoaderCircle } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Plus } from "lucide-react";
 
+import {
+  CHILD_AVATAR_OUTPUT_MIME_TYPE,
+  CHILD_AVATAR_SOURCE_LIMIT_BYTES,
+  CHILD_AVATAR_SOURCE_MIME_TYPES,
+  isSupportedChildAvatarSourceType
+} from "@/lib/child-avatar";
 import { apiRequest } from "@/lib/client-api";
-import type { SettingsResponse, ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
+import type { Child, SettingsResponse, ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
+import { ChildAvatar } from "@/features/children/child-avatar";
+import { ChildAvatarCropDialog } from "@/features/settings/child-avatar-crop-dialog";
 
-type BusyAction = "daily" | "email" | "end-behavior" | "password" | "profile" | "repeat-sound" | "theme" | null;
+type BusyAction =
+  | "avatar"
+  | "create-child"
+  | "daily"
+  | "email"
+  | "end-behavior"
+  | "password"
+  | "profile"
+  | "repeat-sound"
+  | "theme"
+  | null;
 
 function getBrowserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -56,8 +74,22 @@ function timeLimitBehaviorShowsScreen(behavior: TimeLimitEndBehavior) {
   return behavior === "screen" || behavior === "sound_screen";
 }
 
+function buildSettingsRequestUrl(timeZone: string, childId?: string | null) {
+  const searchParams = new URLSearchParams({
+    timezone: timeZone
+  });
+
+  if (childId) {
+    searchParams.set("childId", childId);
+  }
+
+  return `/api/settings?${searchParams.toString()}`;
+}
+
 export function SettingsScreen() {
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const optimisticAvatarUrlRef = useRef<string | null>(null);
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [childNameDraft, setChildNameDraft] = useState("");
   const [dailyEnabled, setDailyEnabled] = useState(true);
@@ -69,12 +101,23 @@ export function SettingsScreen() {
   const [emailPassword, setEmailPassword] = useState("");
   const [currentPasswordForChange, setCurrentPasswordForChange] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [createChildOpen, setCreateChildOpen] = useState(false);
+  const [newChildNames, setNewChildNames] = useState("");
+  const [avatarSourceFile, setAvatarSourceFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
 
+  const clearOptimisticAvatarUrl = useCallback(() => {
+    if (optimisticAvatarUrlRef.current) {
+      URL.revokeObjectURL(optimisticAvatarUrlRef.current);
+      optimisticAvatarUrlRef.current = null;
+    }
+  }, []);
+
   const applySettings = useCallback((nextSettings: SettingsResponse) => {
+    clearOptimisticAvatarUrl();
     startTransition(() => {
       setSettings(nextSettings);
       setChildNameDraft(nextSettings.childName);
@@ -86,18 +129,25 @@ export function SettingsScreen() {
       setEmailDraft(nextSettings.email);
     });
     document.documentElement.dataset.theme = nextSettings.theme;
-  }, []);
+  }, [clearOptimisticAvatarUrl]);
+
+  const loadSettings = useCallback(
+    async (childId?: string | null) => {
+      const timeZone = getBrowserTimeZone();
+      const data = await apiRequest<SettingsResponse>(buildSettingsRequestUrl(timeZone, childId));
+      applySettings(data);
+      return data;
+    },
+    [applySettings]
+  );
 
   useEffect(() => {
     let cancelled = false;
 
-    async function loadSettings() {
+    async function loadInitialSettings() {
       try {
-        const timeZone = getBrowserTimeZone();
-        const data = await apiRequest<SettingsResponse>(`/api/settings?timezone=${encodeURIComponent(timeZone)}`);
-
+        await loadSettings();
         if (!cancelled) {
-          applySettings(data);
           setError(null);
         }
       } catch (loadError) {
@@ -111,12 +161,14 @@ export function SettingsScreen() {
       }
     }
 
-    void loadSettings();
+    void loadInitialSettings();
 
     return () => {
       cancelled = true;
     };
-  }, [applySettings]);
+  }, [applySettings, loadSettings]);
+
+  useEffect(() => () => clearOptimisticAvatarUrl(), [clearOptimisticAvatarUrl]);
 
   async function runAction(action: () => Promise<void>, actionKey: BusyAction, successMessage: string) {
     setBusyAction(actionKey);
@@ -308,6 +360,104 @@ export function SettingsScreen() {
     );
   }
 
+  async function createChildAction() {
+    const names = newChildNames.trim();
+    if (names.length < 2) {
+      return;
+    }
+
+    setBusyAction("create-child");
+    setError(null);
+    setNotice(null);
+
+    try {
+      const response = await apiRequest<{ children: Child[] }>("/api/children", {
+        method: "POST",
+        body: JSON.stringify({ names })
+      });
+      const createdChild = response.children[0];
+
+      if (createdChild) {
+        await apiRequest(`/api/children/${createdChild.id}/select`, {
+          method: "POST"
+        });
+        await loadSettings(createdChild.id);
+      } else {
+        await loadSettings();
+      }
+
+      startTransition(() => {
+        setCreateChildOpen(false);
+        setNewChildNames("");
+      });
+      setNotice("Child profile added.");
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Unable to create child profile.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function handleAvatarFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    setError(null);
+    setNotice(null);
+
+    if (!isSupportedChildAvatarSourceType(file.type)) {
+      setError("Choose a PNG, JPG, or WebP image.");
+      return;
+    }
+
+    if (file.size > CHILD_AVATAR_SOURCE_LIMIT_BYTES) {
+      setError("Avatar images must be 2MB or smaller.");
+      return;
+    }
+
+    setAvatarSourceFile(file);
+  }
+
+  async function saveAvatar(blob: Blob) {
+    if (!settings) {
+      return;
+    }
+
+    const previousSettings = settings;
+    const optimisticAvatarUrl = URL.createObjectURL(blob);
+    clearOptimisticAvatarUrl();
+    optimisticAvatarUrlRef.current = optimisticAvatarUrl;
+    setSettings({
+      ...settings,
+      avatarUrl: optimisticAvatarUrl
+    });
+    setBusyAction("avatar");
+    setError(null);
+    setNotice(null);
+
+    try {
+      const formData = new FormData();
+      formData.set("avatar", new File([blob], "avatar.webp", { type: CHILD_AVATAR_OUTPUT_MIME_TYPE }));
+      const response = await apiRequest<SettingsResponse>(`/api/children/${settings.childId}/avatar`, {
+        method: "POST",
+        body: formData
+      });
+      applySettings(response);
+      setAvatarSourceFile(null);
+      setNotice("Avatar updated.");
+    } catch (actionError) {
+      clearOptimisticAvatarUrl();
+      setSettings(previousSettings);
+      setError(actionError instanceof Error ? actionError.message : "Unable to save settings.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   const theme = settings?.theme ?? "pink";
 
   return (
@@ -323,6 +473,11 @@ export function SettingsScreen() {
         </div>
 
         {error ? <div className="rounded-3xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
+        {notice ? (
+          <div className="rounded-3xl border border-[var(--color-teal)]/25 bg-[color:color-mix(in_oklab,var(--color-teal)_12%,white)] px-4 py-3 text-sm text-[var(--color-ink)]">
+            {notice}
+          </div>
+        ) : null}
 
         {isLoading ? (
           <section className="panel grid min-h-48 place-items-center text-center">
@@ -498,20 +653,65 @@ export function SettingsScreen() {
 
             <section className="panel">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Child profile</p>
-              <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
-                <label className="grid gap-2">
-                  <span className="text-sm font-medium text-[var(--color-ink)]">Child&apos;s name</span>
-                  <input className="field" onChange={(event) => setChildNameDraft(event.target.value)} value={childNameDraft} />
-                </label>
-                <button
-                  className="button-primary"
-                  disabled={busyAction === "profile" || childNameDraft.trim().length < 2}
-                  onClick={() => void saveProfile()}
-                  type="button"
-                >
-                  {busyAction === "profile" ? <LoaderCircle className="size-4 animate-spin" /> : null}
-                  Save name
-                </button>
+              <div className="mt-5 grid gap-6 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-start">
+                <div className="rounded-[1.8rem] border border-white/70 bg-white/70 p-4 text-center">
+                  <ChildAvatar
+                    avatarUrl={settings.avatarUrl}
+                    className="mx-auto size-28 sm:size-32"
+                    fallbackClassName="text-5xl"
+                    name={settings.childName}
+                  />
+                  <input
+                    accept={CHILD_AVATAR_SOURCE_MIME_TYPES.join(",")}
+                    className="hidden"
+                    onChange={handleAvatarFileChange}
+                    ref={avatarInputRef}
+                    type="file"
+                  />
+                  <button
+                    className="button-secondary mt-4"
+                    disabled={busyAction === "avatar"}
+                    onClick={() => avatarInputRef.current?.click()}
+                    type="button"
+                  >
+                    {busyAction === "avatar" ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                    {settings.avatarUrl ? "Change avatar" : "Upload avatar"}
+                  </button>
+                  <p className="mt-3 text-xs text-[var(--color-ink-soft)]">PNG, JPG, or WebP up to 2MB</p>
+                </div>
+
+                <div className="grid gap-4">
+                  <label className="grid gap-2">
+                    <span className="text-sm font-medium text-[var(--color-ink)]">Child&apos;s name</span>
+                    <input className="field" onChange={(event) => setChildNameDraft(event.target.value)} value={childNameDraft} />
+                  </label>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      className="button-primary"
+                      disabled={busyAction === "profile" || childNameDraft.trim().length < 2}
+                      onClick={() => void saveProfile()}
+                      type="button"
+                    >
+                      {busyAction === "profile" ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                      Save name
+                    </button>
+                    <button
+                      className="button-secondary"
+                      disabled={busyAction === "create-child"}
+                      onClick={() => {
+                        setError(null);
+                        setNotice(null);
+                        setNewChildNames("");
+                        setCreateChildOpen(true);
+                      }}
+                      type="button"
+                    >
+                      {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                      Child
+                    </button>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -574,6 +774,64 @@ export function SettingsScreen() {
           </>
         ) : null}
       </div>
+
+      {createChildOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setCreateChildOpen(false)}
+        >
+          <div className="panel w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Add child profiles</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              Enter one child name, or separate multiple names with commas.
+            </p>
+
+            <input
+              autoFocus
+              className="field mt-6"
+              onChange={(event) => setNewChildNames(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && busyAction !== "create-child" && newChildNames.trim().length >= 2) {
+                  event.preventDefault();
+                  void createChildAction();
+                }
+              }}
+              placeholder="Zoe, Leo"
+              value={newChildNames}
+            />
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button className="button-secondary" onClick={() => setCreateChildOpen(false)} type="button">
+                Cancel
+              </button>
+              <button
+                className="button-primary"
+                disabled={busyAction === "create-child" || newChildNames.trim().length < 2}
+                onClick={() => void createChildAction()}
+                type="button"
+              >
+                {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+                Add child
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {avatarSourceFile && settings ? (
+        <ChildAvatarCropDialog
+          childName={settings.childName}
+          file={avatarSourceFile}
+          isSaving={busyAction === "avatar"}
+          key={`${settings.childId}-${avatarSourceFile.name}-${avatarSourceFile.lastModified}`}
+          onCancel={() => {
+            if (busyAction !== "avatar") {
+              setAvatarSourceFile(null);
+            }
+          }}
+          onSave={saveAvatar}
+        />
+      ) : null}
     </main>
   );
 }
