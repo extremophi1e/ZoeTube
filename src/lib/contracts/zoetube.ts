@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, MIN_CUSTOM_TIME_LIMIT_MINUTES } from "@/lib/time-limit";
 
 export const themePreferenceSchema = z.enum(["pink", "blue"]);
+export const appModeSchema = z.enum(["parent", "child"]);
 export const timeLimitEndBehaviorSchema = z.enum(["sound", "screen", "sound_screen", "nothing"]);
 export const timeLimitSoundRepeatSecondsSchema = z.number().int().min(0).max(3600);
 export const resetTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -76,6 +77,8 @@ export const passcodeStatusSchema = z.object({
 export const bootstrapResponseSchema = z.object({
   configured: z.boolean(),
   authenticated: z.boolean(),
+  appMode: appModeSchema,
+  childModeChildId: z.string().uuid().nullable(),
   children: z.array(childSchema),
   selectedChildId: z.string().uuid().nullable(),
   childName: z.string().nullable(),
@@ -106,6 +109,10 @@ export const loginPayloadSchema = z.object({
 
 export const passcodeUnlockPayloadSchema = z.object({
   passcode: z.string().regex(/^\d{4}$/)
+});
+
+export const childModeEnterPayloadSchema = z.object({
+  childId: z.string().uuid()
 });
 
 export const createPlaylistPayloadSchema = z.object({
@@ -273,6 +280,11 @@ export const patchPasswordPayloadSchema = z.object({
   password: z.string().min(8).max(128)
 });
 
+export const patchPasscodePayloadSchema = z.object({
+  currentPasscode: z.string().regex(/^\d{4}$/),
+  passcode: z.string().regex(/^\d{4}$/)
+});
+
 export type PlaylistVideo = z.infer<typeof playlistVideoSchema>;
 export type Child = z.infer<typeof childSchema>;
 export type Playlist = z.infer<typeof playlistSchema>;
@@ -289,6 +301,7 @@ export type WatchHeartbeatPayload = z.infer<typeof watchHeartbeatPayloadSchema>;
 export type WatchStopPayload = z.infer<typeof watchStopPayloadSchema>;
 export type WatchStatsDay = z.infer<typeof watchStatsDaySchema>;
 export type WatchStatsResponse = z.infer<typeof watchStatsResponseSchema>;
+export type AppMode = z.infer<typeof appModeSchema>;
 export type ThemePreference = z.infer<typeof themePreferenceSchema>;
 export type TimeLimitEndBehavior = z.infer<typeof timeLimitEndBehaviorSchema>;
 export type DailyWatchStatus = z.infer<typeof dailyWatchStatusSchema>;

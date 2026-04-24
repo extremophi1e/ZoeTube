@@ -84,6 +84,7 @@ export const authSessions = pgTable(
   {
     id: uuid("id").primaryKey().$defaultFn(() => randomUUID()),
     parentUserId: uuid("parent_user_id").notNull(),
+    childModeChildId: uuid("child_mode_child_id"),
     tokenHash: varchar("token_hash", { length: 128 }).notNull(),
     expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
     createdAt: timestamp("created_at", { mode: "date" }).defaultNow().notNull()

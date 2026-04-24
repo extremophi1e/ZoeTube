@@ -10,6 +10,7 @@ import { HttpError } from "@/server/http";
 import { getDailyWatchStatus, normalizeDailyWatchTimezone } from "@/server/services/daily-watch-service";
 import { toIsoString } from "@/lib/utils";
 import { getSelectedChild } from "@/server/services/child-service";
+import { verifyParentPasscode } from "@/server/services/setup-service";
 
 type ProfileSettingsPayload = {
   childId: string;
@@ -37,6 +38,11 @@ type PasswordPayload = {
   password: string;
 };
 
+type PasscodePayload = {
+  currentPasscode: string;
+  passcode: string;
+};
+
 type SettingsRow = {
   childId: string;
   childName: string;
@@ -44,6 +50,7 @@ type SettingsRow = {
   avatarUpdatedAt: Date | null;
   email: string;
   passwordHash: string;
+  passcodeHash: string;
   timeLimitEndBehavior: string;
   timeLimitSoundRepeatSeconds: number;
   theme: string;
@@ -77,6 +84,7 @@ async function getSettingsRow(auth: AuthContext, childId?: string | null) {
       avatarUpdatedAt: children.avatarUpdatedAt,
       email: parentUsers.email,
       passwordHash: parentUsers.passwordHash,
+      passcodeHash: parentUsers.passcodeHash,
       timeLimitEndBehavior: children.timeLimitEndBehavior,
       timeLimitSoundRepeatSeconds: children.timeLimitSoundRepeatSeconds,
       theme: children.themePreference,
@@ -285,6 +293,21 @@ export async function updatePassword(auth: AuthContext, payload: PasswordPayload
     .update(parentUsers)
     .set({
       passwordHash: await hashSecret(payload.password),
+      updatedAt: new Date()
+    })
+    .where(eq(parentUsers.id, auth.parentUserId));
+
+  return getSettings(auth);
+}
+
+export async function updatePasscode(auth: AuthContext, payload: PasscodePayload) {
+  await verifyParentPasscode(auth.parentUserId, payload.currentPasscode);
+
+  const db = getDb();
+  await db
+    .update(parentUsers)
+    .set({
+      passcodeHash: await hashSecret(payload.passcode),
       updatedAt: new Date()
     })
     .where(eq(parentUsers.id, auth.parentUserId));

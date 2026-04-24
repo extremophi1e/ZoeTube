@@ -1,5 +1,5 @@
 import { createChildrenPayloadSchema } from "@/lib/contracts/zoetube";
-import { requireAuthContext } from "@/server/auth/session";
+import { requireAuthContext, requireParentMode } from "@/server/auth/session";
 import { createChildren, listChildren } from "@/server/services/child-service";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
 
@@ -18,6 +18,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const auth = await requireAuthContext();
+    requireParentMode(auth);
     const payload = await parseJsonBody(request, createChildrenPayloadSchema);
 
     return ok({

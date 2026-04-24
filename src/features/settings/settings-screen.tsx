@@ -23,6 +23,7 @@ type BusyAction =
   | "delete-child"
   | "email"
   | "end-behavior"
+  | "passcode"
   | "password"
   | "profile"
   | "repeat-sound"
@@ -102,6 +103,9 @@ export function SettingsScreen() {
   const [emailPassword, setEmailPassword] = useState("");
   const [currentPasswordForChange, setCurrentPasswordForChange] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [currentPasscode, setCurrentPasscode] = useState("");
+  const [newPasscode, setNewPasscode] = useState("");
+  const [confirmPasscode, setConfirmPasscode] = useState("");
   const [createChildOpen, setCreateChildOpen] = useState(false);
   const [deleteProfileOpen, setDeleteProfileOpen] = useState(false);
   const [newChildNames, setNewChildNames] = useState("");
@@ -359,6 +363,31 @@ export function SettingsScreen() {
       },
       "password",
       "Password updated."
+    );
+  }
+
+  async function savePasscode() {
+    if (newPasscode !== confirmPasscode) {
+      setError("New passcode and confirmation must match.");
+      return;
+    }
+
+    await runAction(
+      async () => {
+        const response = await apiRequest<SettingsResponse>("/api/settings/passcode", {
+          method: "PATCH",
+          body: JSON.stringify({
+            currentPasscode,
+            passcode: newPasscode
+          })
+        });
+        applySettings(response);
+        setCurrentPasscode("");
+        setNewPasscode("");
+        setConfirmPasscode("");
+      },
+      "passcode",
+      "Passcode updated."
     );
   }
 
@@ -805,6 +834,65 @@ export function SettingsScreen() {
                 Save password
               </button>
             </section>
+
+            <section className="panel">
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Family account passcode</p>
+              <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                <label className="grid gap-2">
+                  <span className="text-sm font-medium text-[var(--color-ink)]">Current passcode</span>
+                  <input
+                    className="field text-center tracking-[0.35em]"
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(event) => setCurrentPasscode(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                    type="password"
+                    value={currentPasscode}
+                  />
+                </label>
+                <label className="grid gap-2">
+                  <span className="text-sm font-medium text-[var(--color-ink)]">New passcode</span>
+                  <input
+                    className="field text-center tracking-[0.35em]"
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(event) => setNewPasscode(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                    type="password"
+                    value={newPasscode}
+                  />
+                </label>
+                <label className="grid gap-2">
+                  <span className="text-sm font-medium text-[var(--color-ink)]">Confirm passcode</span>
+                  <input
+                    className="field text-center tracking-[0.35em]"
+                    inputMode="numeric"
+                    maxLength={4}
+                    onChange={(event) => setConfirmPasscode(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void savePasscode();
+                      }
+                    }}
+                    type="password"
+                    value={confirmPasscode}
+                  />
+                </label>
+              </div>
+              <button
+                className="button-primary mt-5"
+                disabled={
+                  busyAction === "passcode" ||
+                  currentPasscode.length !== 4 ||
+                  newPasscode.length !== 4 ||
+                  confirmPasscode.length !== 4
+                }
+                onClick={() => void savePasscode()}
+                type="button"
+              >
+                {busyAction === "passcode" ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                Save passcode
+              </button>
+            </section>
           </>
         ) : null}
       </div>
@@ -835,9 +923,6 @@ export function SettingsScreen() {
             />
 
             <div className="mt-6 flex flex-wrap gap-3">
-              <button className="button-secondary" onClick={() => setCreateChildOpen(false)} type="button">
-                Cancel
-              </button>
               <button
                 className="button-primary"
                 disabled={busyAction === "create-child" || newChildNames.trim().length < 2}
@@ -846,6 +931,9 @@ export function SettingsScreen() {
               >
                 {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
                 Add child
+              </button>
+              <button className="button-secondary" onClick={() => setCreateChildOpen(false)} type="button">
+                Cancel
               </button>
             </div>
           </div>

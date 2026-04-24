@@ -27,6 +27,7 @@ type PlaybackLimitSnapshot = {
 };
 
 type SelectPlaybackOptions = {
+  accessibleChildId?: string | null;
   dailyLimitOverride?: boolean;
   dailyWatchResetTimezone?: string | null;
   requestedTimeLimitMinutes?: number | null;
@@ -152,6 +153,11 @@ export async function selectPlaylistForPlayback(
 ) {
   const db = getDb();
   const { playlist, videos } = await getPlayablePlaylist(householdId, playlistId);
+
+  if (options.accessibleChildId && playlist.childId !== options.accessibleChildId) {
+    throw new HttpError("Child mode is locked to a different child.", 403);
+  }
+
   const normalizedStartIndex =
     options.startIndex === undefined ? shuffleStartIndex(videos.length) : wrapIndex(options.startIndex, videos.length);
   const currentVideo = videos[normalizedStartIndex];

@@ -1,5 +1,5 @@
 import { bulkAddPlaylistVideosPayloadSchema } from "@/lib/contracts/zoetube";
-import { requireAuthContext } from "@/server/auth/session";
+import { requireAuthContext, requireParentMode } from "@/server/auth/session";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
 import { bulkAddVideosToPlaylist, getPlaylistOwnedByHousehold, listPlaylists } from "@/server/services/playlist-service";
 
@@ -12,6 +12,7 @@ type Context = {
 export async function POST(request: Request, context: Context) {
   try {
     const auth = await requireAuthContext();
+    requireParentMode(auth);
     const { playlistId } = await context.params;
     const payload = await parseJsonBody(request, bulkAddPlaylistVideosPayloadSchema);
 

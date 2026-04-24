@@ -4,12 +4,16 @@ import {
   clearAuthCookie,
   clearPasscodeCookie,
   destroyAuthSession,
-  destroyPasscodeSession
+  destroyPasscodeSession,
+  requireAuthContext,
+  requireParentMode
 } from "@/server/auth/session";
 import { handleRouteError } from "@/server/http";
 
 export async function POST() {
   try {
+    const auth = await requireAuthContext();
+    requireParentMode(auth);
     await destroyPasscodeSession();
     await destroyAuthSession();
 

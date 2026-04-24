@@ -2,7 +2,7 @@ import {
   createPlaylistPayloadSchema,
   patchPlaylistPayloadSchema
 } from "@/lib/contracts/zoetube";
-import { requireAuthContext } from "@/server/auth/session";
+import { requireAccessibleChild, requireAuthContext, requireParentMode } from "@/server/auth/session";
 import { getSelectedChild } from "@/server/services/child-service";
 import { handleRouteError, HttpError, ok, parseJsonBody } from "@/server/http";
 import { createPlaylist, listPlaylists, reorderPlaylists } from "@/server/services/playlist-service";
@@ -10,6 +10,14 @@ import { createPlaylist, listPlaylists, reorderPlaylists } from "@/server/servic
 type AuthContext = Awaited<ReturnType<typeof requireAuthContext>>;
 
 async function resolveChildId(auth: AuthContext, requestedChildId?: string | null) {
+  if (auth.childModeChildId) {
+    if (requestedChildId) {
+      requireAccessibleChild(auth, requestedChildId);
+    }
+
+    return auth.childModeChildId;
+  }
+
   if (requestedChildId) {
     return requestedChildId;
   }
@@ -39,6 +47,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const auth = await requireAuthContext();
+    requireParentMode(auth);
     const payload = await parseJsonBody(request, createPlaylistPayloadSchema);
     await createPlaylist(auth.householdId, payload.childId, payload.name);
 
@@ -53,6 +62,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const auth = await requireAuthContext();
+    requireParentMode(auth);
     const payload = await parseJsonBody(request, patchPlaylistPayloadSchema);
 
     if (!payload.orderedIds) {

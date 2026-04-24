@@ -14,9 +14,12 @@ export async function POST(request: Request) {
         auth.parentUserId,
         payload.playlistId,
         {
-          dailyLimitOverride: payload.dailyLimitOverride,
+          accessibleChildId: auth.childModeChildId,
+          dailyLimitOverride: auth.childModeChildId ? false : payload.dailyLimitOverride,
           dailyWatchResetTimezone: payload.dailyWatchResetTimezone,
-          requestedTimeLimitMinutes: payload.requestedTimeLimitMinutes ?? payload.timeLimitMinutes ?? null,
+          requestedTimeLimitMinutes: auth.childModeChildId
+            ? null
+            : payload.requestedTimeLimitMinutes ?? payload.timeLimitMinutes ?? null,
           startIndex: payload.startIndex
         }
       )

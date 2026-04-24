@@ -13,7 +13,7 @@ import {
   isSupportedChildAvatarSourceType
 } from "@/lib/child-avatar";
 import { apiRequest } from "@/lib/client-api";
-import type { AiSearchCandidate, BootstrapResponse, Child, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
+import type { AiSearchCandidate, AppMode, BootstrapResponse, Child, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
 import { primeGoodbyeSound, shouldPlayTimeLimitSound } from "@/lib/client-sound";
 import { MAX_CUSTOM_TIME_LIMIT_MINUTES, TIME_LIMIT_PRESET_MINUTES } from "@/lib/time-limit";
 import {
@@ -29,6 +29,7 @@ import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen"
 import { writeLoadingShellHint } from "@/lib/loading-shell-hint";
 import { formatDuration } from "@/lib/utils";
 import { ChildAvatar } from "@/features/children/child-avatar";
+import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
 import { ChildAvatarCropDialog } from "@/features/settings/child-avatar-crop-dialog";
 import { PlaylistCardsSkeleton } from "@/features/dashboard/dashboard-skeleton";
 import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
@@ -155,19 +156,28 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const router = useRouter();
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const optimisticAvatarUrlRef = useRef<string | null>(null);
+  const [appMode, setAppMode] = useState<AppMode>(bootstrap.appMode);
+  const [childModeChildId, setChildModeChildId] = useState<string | null>(bootstrap.childModeChildId);
   const [children, setChildren] = useState<Child[]>(bootstrap.children);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(bootstrap.selectedChildId);
+  const activeChildId = childModeChildId ?? selectedChildId ?? children[0]?.id ?? null;
   const selectedChild = useMemo(
-    () => children.find((child) => child.id === selectedChildId) ?? children[0] ?? null,
-    [children, selectedChildId]
+    () => children.find((child) => child.id === activeChildId) ?? children[0] ?? null,
+    [activeChildId, children]
   );
+  const isChildMode = appMode === "child" && Boolean(childModeChildId);
   const dashboardTitle = selectedChild ? `${selectedChild.name}'s Playlists` : "Playlists";
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [playlistsLoading, setPlaylistsLoading] = useState(Boolean(bootstrap.selectedChildId ?? bootstrap.children[0]?.id));
+  const [playlistsLoading, setPlaylistsLoading] = useState(
+    Boolean(bootstrap.childModeChildId ?? bootstrap.selectedChildId ?? bootstrap.children[0]?.id)
+  );
   const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
+  const [childModePickerOpen, setChildModePickerOpen] = useState(false);
+  const [childModePasscodeOpen, setChildModePasscodeOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [deletePlaylistOpen, setDeletePlaylistOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [playlistStartTarget, setPlaylistStartTarget] = useState<Playlist | null>(null);
   const [playlistStartSettings, setPlaylistStartSettings] = useState<SettingsResponse | null>(null);
   const [playlistStartSettingsLoading, setPlaylistStartSettingsLoading] = useState(false);
@@ -255,9 +265,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   }, [bootstrap.playback]);
 
   useEffect(() => {
+    setAppMode(bootstrap.appMode);
+    setChildModeChildId(bootstrap.childModeChildId);
     setChildren(bootstrap.children);
     setSelectedChildId(bootstrap.selectedChildId ?? bootstrap.children[0]?.id ?? null);
-  }, [bootstrap.children, bootstrap.selectedChildId]);
+  }, [bootstrap.appMode, bootstrap.childModeChildId, bootstrap.children, bootstrap.selectedChildId]);
 
   useEffect(() => {
     const pendingError = readDashboardError();
@@ -277,7 +289,23 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setAiResults([]);
     setSelectedAiIds([]);
     setAiWarning(null);
-  }, [selectedChildId]);
+  }, [activeChildId]);
+
+  useEffect(() => {
+    if (!isChildMode) {
+      return;
+    }
+
+    setMenuOpen(false);
+    setCreatePlaylistOpen(false);
+    setDeletePlaylistOpen(false);
+    setLogoutConfirmOpen(false);
+    setChildModePickerOpen(false);
+    closePlaylistStartSheet();
+    setSelectedPlaylistId(null);
+    setIsEditorOpen(false);
+    setRenameDraft("");
+  }, [isChildMode]);
 
   useEffect(() => {
     const editedPlaylistId = isEditorOpen ? selectedPlaylistId : null;
@@ -1052,7 +1080,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       return;
     }
 
-    const timeZone = getBrowserTimeZone();
+    if (!selectedChild?.id) {
+      setError("Create a child profile before starting playback.");
+      return;
+    }
+
     setError(null);
     setTimeLimitError(null);
     setCustomTimeLimitOpen(false);
@@ -1062,14 +1094,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setPlaylistStartSettingsLoading(true);
     setPlaylistStartTarget(playlist);
 
-    const params = new URLSearchParams({
-      timezone: timeZone
-    });
-    if (selectedChild?.id) {
-      params.set("childId", selectedChild.id);
-    }
-
-    void apiRequest<SettingsResponse>(`/api/settings?${params.toString()}`)
+    void loadChildSettings(selectedChild.id)
       .then((settings) => {
         setPlaylistStartSettings(settings);
       })
@@ -1130,16 +1155,27 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       return;
     }
 
+    let playbackSettings = playlistStartSettings;
+    if (!isChildMode && selectedChild?.id && (!playbackSettings || playbackSettings.childId !== selectedChild.id)) {
+      try {
+        playbackSettings = await loadChildSettings(selectedChild.id);
+        setPlaylistStartSettings(playbackSettings);
+      } catch (settingsError) {
+        setError(settingsError instanceof Error ? settingsError.message : "Unable to load daily watch settings.");
+        return;
+      }
+    }
+
     const startIndex = pickPlaybackStartIndex(playlist.videos.length);
     const effectiveTimeLimitSeconds = resolveDashboardEffectiveTimeLimitSeconds(
       requestedTimeLimitMinutes,
       dailyLimitOverride,
-      playlistStartSettings
+      playbackSettings
     );
     const optimisticPlayback = buildOptimisticPlaybackSession(playlist, startIndex, {
       dailyLimitOverride,
-      dailyLimitWindowEndsAt: playlistStartSettings?.dailyWatch.windowEndsAt ?? null,
-      dailyLimitWindowStartedAt: playlistStartSettings?.dailyWatch.windowStartedAt ?? null,
+      dailyLimitWindowEndsAt: playbackSettings?.dailyWatch.windowEndsAt ?? null,
+      dailyLimitWindowStartedAt: playbackSettings?.dailyWatch.windowStartedAt ?? null,
       effectiveTimeLimitSeconds,
       requestedTimeLimitMinutes
     });
@@ -1148,7 +1184,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     closePlaylistStartSheet();
     setActivePlayback(optimisticPlayback);
     writePendingOptimisticPlayback(optimisticPlayback);
-    if (shouldPlayTimeLimitSound(playlistStartSettings?.timeLimitEndBehavior ?? bootstrap.timeLimitEndBehavior)) {
+    if (shouldPlayTimeLimitSound(playbackSettings?.timeLimitEndBehavior ?? bootstrap.timeLimitEndBehavior)) {
       void primeGoodbyeSound();
     }
     if (!isStandaloneDisplayMode()) {
@@ -1168,7 +1204,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         timeLimitMinutes: requestedTimeLimitMinutes
       })
     }).catch((actionError) => {
-      const message = actionError instanceof Error ? actionError.message : "Unable to start child mode.";
+      const message = actionError instanceof Error ? actionError.message : "Unable to start playback.";
       writeFailedOptimisticPlayback(optimisticPlayback, message);
       writeDashboardError(message);
     });
@@ -1199,9 +1235,96 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     );
   }
 
+  function buildSettingsRequestUrl(childId: string) {
+    const params = new URLSearchParams({
+      childId,
+      timezone: getBrowserTimeZone()
+    });
+
+    return `/api/settings?${params.toString()}`;
+  }
+
+  async function loadChildSettings(childId: string) {
+    return apiRequest<SettingsResponse>(buildSettingsRequestUrl(childId));
+  }
+
+  async function enterChildModeAction(childId: string) {
+    const previousAppMode = appMode;
+    const previousChildModeChildId = childModeChildId;
+    const nextChild = children.find((child) => child.id === childId) ?? null;
+
+    setError(null);
+    setChildModePickerOpen(false);
+    setAppMode("child");
+    setChildModeChildId(childId);
+    setSelectedPlaylistId(null);
+    setIsEditorOpen(false);
+    setRenameDraft("");
+
+    if (nextChild) {
+      document.documentElement.dataset.theme = nextChild.theme;
+    }
+
+    try {
+      await apiRequest("/api/child-mode/enter", {
+        method: "POST",
+        body: JSON.stringify({ childId })
+      });
+      await onRefresh();
+    } catch (actionError) {
+      setAppMode(previousAppMode);
+      setChildModeChildId(previousChildModeChildId);
+      const previousChild = children.find((child) => child.id === previousChildModeChildId)
+        ?? children.find((child) => child.id === selectedChildId)
+        ?? null;
+
+      if (previousChild) {
+        document.documentElement.dataset.theme = previousChild.theme;
+      }
+
+      setError(actionError instanceof Error ? actionError.message : "Unable to switch into Child Mode.");
+    }
+  }
+
+  async function exitChildModeAction() {
+    const previousAppMode = appMode;
+    const previousChildModeChildId = childModeChildId;
+    const previousTheme = selectedChild?.theme ?? bootstrap.theme;
+    const nextParentChild = children.find((child) => child.id === selectedChildId) ?? null;
+
+    setChildModePasscodeOpen(false);
+    setError(null);
+    setAppMode("parent");
+    setChildModeChildId(null);
+
+    if (nextParentChild) {
+      document.documentElement.dataset.theme = nextParentChild.theme;
+    }
+
+    try {
+      await apiRequest("/api/child-mode/exit", { method: "POST" });
+      await onRefresh();
+    } catch (actionError) {
+      setAppMode(previousAppMode);
+      setChildModeChildId(previousChildModeChildId);
+      document.documentElement.dataset.theme = previousTheme;
+      setError(actionError instanceof Error ? actionError.message : "Unable to return to Parent Mode.");
+    }
+  }
+
+  function handlePlaylistStartAction(playlist: Playlist) {
+    if (isChildMode) {
+      void startPlaylistPlayback(playlist, null, false);
+      return;
+    }
+
+    openPlaylistStartSheet(playlist);
+  }
+
   async function logoutAction() {
     const previousBootstrap = bootstrap;
     setMenuOpen(false);
+    setLogoutConfirmOpen(false);
     writeLoadingShellHint({
       hasChildSelector: false,
       mode: "auth",
@@ -1246,7 +1369,57 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         type="file"
       />
 
-      {createPlaylistOpen ? (
+      <PasscodeDialog
+        open={childModePasscodeOpen}
+        title="Return to Parent Mode"
+        description="Parent passcode is required to leave Child Mode."
+        onClose={() => setChildModePasscodeOpen(false)}
+        onUnlocked={exitChildModeAction}
+      />
+
+      {childModePickerOpen ? (
+        <div
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setChildModePickerOpen(false)}
+        >
+          <div
+            className="panel my-auto w-full max-w-2xl max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Switch to Child Mode</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              Choose which child should use the locked-down playlist view.
+            </p>
+
+            <div className="mt-6 flex flex-wrap justify-center gap-4">
+              {children.map((child) => (
+                <button
+                  className="group flex min-w-[6.5rem] max-w-[8rem] flex-col items-center gap-3 rounded-[1.8rem] border border-white/70 bg-white/70 px-4 py-4 text-center transition hover:-translate-y-0.5 hover:border-[var(--color-sun)] hover:shadow-lg"
+                  key={child.id}
+                  onClick={() => void enterChildModeAction(child.id)}
+                  type="button"
+                >
+                  <ChildAvatar
+                    avatarUrl={child.avatarUrl}
+                    className="size-20 transition group-hover:border-[var(--color-sun)]"
+                    fallbackClassName="text-4xl"
+                    name={child.name}
+                  />
+                  <span className="text-sm font-semibold leading-5 text-[var(--color-ink)]">{child.name}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button className="button-secondary" onClick={() => setChildModePickerOpen(false)} type="button">
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {!isChildMode && createPlaylistOpen ? (
         <div
           className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
           onClick={() => setCreatePlaylistOpen(false)}
@@ -1276,13 +1449,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
             <div className="mt-6 flex flex-wrap gap-3">
               <button
-                className="button-secondary"
-                onClick={() => setCreatePlaylistOpen(false)}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
                 className="button-primary"
                 disabled={isBusy || newPlaylistName.trim().length === 0}
                 onClick={() => void createPlaylistAction()}
@@ -1290,6 +1456,13 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
               >
                 {busyAction === "create-playlist" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
                 Create playlist
+              </button>
+              <button
+                className="button-secondary"
+                onClick={() => setCreatePlaylistOpen(false)}
+                type="button"
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -1312,13 +1485,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
             <div className="mt-6 flex flex-wrap gap-3">
               <button
-                className="button-secondary"
-                onClick={() => setDeletePlaylistOpen(false)}
-                type="button"
-              >
-                Cancel
-              </button>
-              <button
                 className="button-secondary text-red-700"
                 onClick={() => {
                   setDeletePlaylistOpen(false);
@@ -1328,6 +1494,47 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
               >
                 <Trash2 className="size-4" />
                 Delete playlist
+              </button>
+              <button
+                className="button-secondary"
+                onClick={() => setDeletePlaylistOpen(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {logoutConfirmOpen ? (
+        <div
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setLogoutConfirmOpen(false)}
+        >
+          <div
+            className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Log out?</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              This will sign you out of the parent dashboard on this device.
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                className="button-secondary text-red-700"
+                onClick={() => void logoutAction()}
+                type="button"
+              >
+                Log out
+              </button>
+              <button
+                className="button-secondary"
+                onClick={() => setLogoutConfirmOpen(false)}
+                type="button"
+              >
+                Cancel
               </button>
             </div>
           </div>
@@ -1494,7 +1701,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           )
         : null}
 
-      {menuOpen ? (
+      {!isChildMode && menuOpen ? (
         <button
           aria-label="Close menu"
           className="fixed left-0 top-0 z-40 h-[var(--zoetube-viewport-height)] w-screen cursor-default"
@@ -1503,47 +1710,52 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         />
       ) : null}
 
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-end pl-[max(env(safe-area-inset-left),0.75rem)] pr-[max(env(safe-area-inset-right),0.75rem)] pt-[max(env(safe-area-inset-top),0.75rem)] sm:pl-[max(env(safe-area-inset-left),1rem)] sm:pr-[max(env(safe-area-inset-right),1rem)] sm:pt-[max(env(safe-area-inset-top),1rem)]">
-        <div className="pointer-events-auto relative">
-          <button
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            aria-label="Open menu"
-            className="inline-flex size-14 shrink-0 items-center justify-center rounded-full border border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.96)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.1)] transition hover:-translate-y-0.5"
-            onClick={() => setMenuOpen((current) => !current)}
-            type="button"
-          >
-            <Menu className="size-6 stroke-[2.2]" />
-          </button>
-
-          {menuOpen ? (
-            <div
-              className="absolute right-0 top-full z-50 mt-3 min-w-40 overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
-              role="menu"
+      {!isChildMode ? (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-end pl-[max(env(safe-area-inset-left),0.75rem)] pr-[max(env(safe-area-inset-right),0.75rem)] pt-[max(env(safe-area-inset-top),0.75rem)] sm:pl-[max(env(safe-area-inset-left),1rem)] sm:pr-[max(env(safe-area-inset-right),1rem)] sm:pt-[max(env(safe-area-inset-top),1rem)]">
+          <div className="pointer-events-auto relative">
+            <button
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Open menu"
+              className="inline-flex size-14 shrink-0 items-center justify-center rounded-full border border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.96)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.1)] transition hover:-translate-y-0.5"
+              onClick={() => setMenuOpen((current) => !current)}
+              type="button"
             >
-              <button
-                className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
-                onClick={() => {
-                  setMenuOpen(false);
-                  router.push("/settings");
-                }}
-                role="menuitem"
-                type="button"
+              <Menu className="size-6 stroke-[2.2]" />
+            </button>
+
+            {menuOpen ? (
+              <div
+                className="absolute right-0 top-full z-50 mt-3 min-w-40 overflow-hidden rounded-2xl border border-[rgba(217,76,151,0.18)] bg-white shadow-[0_20px_40px_rgba(74,41,95,0.16)]"
+                role="menu"
               >
-                Settings
-              </button>
-              <button
-                className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
-                onClick={() => void logoutAction()}
-                role="menuitem"
-                type="button"
-              >
-                Log out
-              </button>
-            </div>
-          ) : null}
+                <button
+                  className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    router.push("/settings");
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  Settings
+                </button>
+                <button
+                  className="block w-full whitespace-nowrap px-4 py-3 text-left text-sm font-medium text-[var(--color-ink)] transition hover:bg-[rgba(255,115,184,0.08)]"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setLogoutConfirmOpen(true);
+                  }}
+                  role="menuitem"
+                  type="button"
+                >
+                  Log out
+                </button>
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="grid min-w-0 gap-6">
         <div className="flex items-center gap-4 pr-20 pt-1 sm:pr-24">
@@ -1558,7 +1770,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           <h1 className="font-display text-4xl leading-tight text-[var(--color-ink)] sm:text-5xl">{dashboardTitle}</h1>
         </div>
 
-        {children.length > 1 ? (
+        {!isChildMode && children.length > 1 ? (
           <div className="panel p-3 sm:p-4">
             <div className="flex flex-wrap gap-2 pb-1">
               {children.map((child) => {
@@ -1607,36 +1819,60 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         <div className="panel">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
-              <div></div>
-
               <div className="flex items-center gap-2">
                 <button
-                  className="button-secondary whitespace-nowrap px-4 py-2 text-sm"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    router.push("/watch-stats");
-                  }}
-                  type="button"
-                >
-                  Watch Stats
-                </button>
-                <button
-                  aria-label="Create playlist"
-                  className="button-primary size-12 shrink-0 justify-center rounded-full p-0 shadow-[0_16px_30px_rgba(255,115,184,0.24)]"
+                  className={`whitespace-nowrap px-4 py-2 text-sm ${
+                    isChildMode
+                      ? "button-primary ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)]"
+                      : "button-secondary"
+                  }`}
                   onClick={() => {
                     setError(null);
-                    setMenuOpen(false);
-                    setCreatePlaylistOpen(true);
+                    if (isChildMode) {
+                      setChildModePasscodeOpen(true);
+                      return;
+                    }
+
+                    setChildModePickerOpen(true);
                   }}
-                  title="Create playlist"
                   type="button"
                 >
-                  <span aria-hidden="true" className="relative block size-6">
-                    <span className="absolute left-1/2 top-1/2 h-1 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
-                    <span className="absolute left-1/2 top-1/2 h-6 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
-                  </span>
+                  Child Mode
                 </button>
               </div>
+
+              {!isChildMode ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    className="button-secondary whitespace-nowrap px-4 py-2 text-sm"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      router.push("/watch-stats");
+                    }}
+                    type="button"
+                  >
+                    Watch Stats
+                  </button>
+                  <button
+                    aria-label="Create playlist"
+                    className="button-primary size-12 shrink-0 justify-center rounded-full p-0 shadow-[0_16px_30px_rgba(255,115,184,0.24)]"
+                    onClick={() => {
+                      setError(null);
+                      setMenuOpen(false);
+                      setCreatePlaylistOpen(true);
+                    }}
+                    title="Create playlist"
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="relative block size-6">
+                      <span className="absolute left-1/2 top-1/2 h-1 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
+                      <span className="absolute left-1/2 top-1/2 h-6 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white" />
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
             </div>
           </div>
 
@@ -1645,12 +1881,12 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
             {!playlistsLoading && playlists.length === 0 ? (
               <div className="rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
-                No playlists yet. Click the <strong>+</strong> button to create your first playlist.
+                {isChildMode ? "No playlists are ready right now." : <>No playlists yet. Click the <strong>+</strong> button to create your first playlist.</>}
               </div>
             ) : null}
 
             {!playlistsLoading && playlists.map((playlist) => {
-              const isSelected = isEditorOpen && selectedPlaylist?.id === playlist.id;
+              const isSelected = !isChildMode && isEditorOpen && selectedPlaylist?.id === playlist.id;
               const coverVideo = playlist.videos[0] ?? null;
 
               return (
@@ -1667,7 +1903,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                       <button
                         aria-label={`Play ${playlist.name}`}
                         className="mb-4 block w-full overflow-hidden rounded-[1.5rem] border border-white/70 bg-[color:color-mix(in_oklab,var(--color-ink)_6%,white)] text-left transition hover:-translate-y-0.5 hover:shadow-lg"
-                        onClick={() => openPlaylistStartSheet(playlist)}
+                        onClick={() => handlePlaylistStartAction(playlist)}
                         type="button"
                       >
                         {coverVideo ? (
@@ -1704,30 +1940,32 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                             {playlist.videoCount} videos
                           </p>
                         </div>
-                        <button
-                          aria-label={`Edit ${playlist.name}`}
-                          className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full border transition ${
-                            isSelected
-                              ? "border-[var(--color-teal-deep)] bg-[color:color-mix(in_oklab,var(--color-teal)_18%,white)] text-[var(--color-teal-deep)]"
-                              : "border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.92)] text-[var(--color-ink)] hover:bg-[rgba(255,115,184,0.08)]"
-                          }`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (isSelected) {
-                              setIsEditorOpen(false);
-                              setSelectedPlaylistId(null);
-                              setRenameDraft("");
-                              return;
-                            }
+                        {!isChildMode ? (
+                          <button
+                            aria-label={`Edit ${playlist.name}`}
+                            className={`inline-flex size-10 shrink-0 items-center justify-center rounded-full border transition ${
+                              isSelected
+                                ? "border-[var(--color-teal-deep)] bg-[color:color-mix(in_oklab,var(--color-teal)_18%,white)] text-[var(--color-teal-deep)]"
+                                : "border-[rgba(217,76,151,0.14)] bg-[rgba(255,251,254,0.92)] text-[var(--color-ink)] hover:bg-[rgba(255,115,184,0.08)]"
+                            }`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (isSelected) {
+                                setIsEditorOpen(false);
+                                setSelectedPlaylistId(null);
+                                setRenameDraft("");
+                                return;
+                              }
 
-                            setSelectedPlaylistId(playlist.id);
-                            setRenameDraft(playlist.name);
-                            setIsEditorOpen(true);
-                          }}
-                          type="button"
-                        >
-                          <Pencil className="size-4" />
-                        </button>
+                              setSelectedPlaylistId(playlist.id);
+                              setRenameDraft(playlist.name);
+                              setIsEditorOpen(true);
+                            }}
+                            type="button"
+                          >
+                            <Pencil className="size-4" />
+                          </button>
+                        ) : null}
                       </div>
                     </div>
                   </div>
@@ -1739,7 +1977,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
       </div>
 
-      {isEditorOpen && selectedPlaylist ? (
+      {!isChildMode && isEditorOpen && selectedPlaylist ? (
         <aside className="grid min-w-0 gap-6">
           <div className="panel min-w-0">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -23,11 +23,31 @@ export type AuthContext = {
   parentUserId: string;
   email: string;
   selectedChildId: string | null;
+  childModeChildId: string | null;
 };
 
 async function deleteSessionRecord(table: typeof authSessions | typeof passcodeUnlockSessions, token: string) {
   const db = getDb();
   await db.delete(table).where(eq(table.tokenHash, hashToken(token)));
+}
+
+async function getCurrentAuthSessionToken() {
+  const cookieStore = await cookies();
+  return cookieStore.get(AUTH_COOKIE_NAME)?.value ?? null;
+}
+
+async function updateCurrentAuthSession(values: Partial<typeof authSessions.$inferInsert>) {
+  const sessionToken = await getCurrentAuthSessionToken();
+
+  if (!sessionToken) {
+    throw new HttpError("You must log in first.", 401);
+  }
+
+  const db = getDb();
+  await db
+    .update(authSessions)
+    .set(values)
+    .where(eq(authSessions.tokenHash, hashToken(sessionToken)));
 }
 
 export async function createAuthSession(parentUserId: string) {
@@ -59,8 +79,7 @@ export async function createPasscodeUnlockSession(parentUserId: string) {
 }
 
 export async function resolveAuthContext(): Promise<AuthContext | null> {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get(AUTH_COOKIE_NAME)?.value;
+  const sessionToken = await getCurrentAuthSessionToken();
 
   if (!sessionToken) {
     return null;
@@ -74,6 +93,7 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
       householdId: households.id,
       householdName: households.name,
       selectedChildId: parentUsers.selectedChildId,
+      childModeChildId: authSessions.childModeChildId,
       expiresAt: authSessions.expiresAt
     })
     .from(authSessions)
@@ -96,7 +116,8 @@ export async function resolveAuthContext(): Promise<AuthContext | null> {
     householdName: record.householdName,
     parentUserId: record.parentUserId,
     email: record.email,
-    selectedChildId: record.selectedChildId
+    selectedChildId: record.selectedChildId,
+    childModeChildId: record.childModeChildId
   };
 }
 
@@ -107,6 +128,34 @@ export async function requireAuthContext() {
   }
 
   return context;
+}
+
+export function getAppMode(auth: Pick<AuthContext, "childModeChildId">) {
+  return auth.childModeChildId ? "child" : "parent";
+}
+
+export function requireParentMode(auth: Pick<AuthContext, "childModeChildId">) {
+  if (auth.childModeChildId) {
+    throw new HttpError("Parent mode is required for this action.", 403);
+  }
+}
+
+export function requireAccessibleChild(auth: Pick<AuthContext, "childModeChildId">, childId: string) {
+  if (auth.childModeChildId && auth.childModeChildId !== childId) {
+    throw new HttpError("Child mode is locked to a different child.", 403);
+  }
+}
+
+export async function enterChildModeSession(childId: string) {
+  await updateCurrentAuthSession({
+    childModeChildId: childId
+  });
+}
+
+export async function exitChildModeSession() {
+  await updateCurrentAuthSession({
+    childModeChildId: null
+  });
 }
 
 export async function getPasscodeStatus(parentUserId: string) {

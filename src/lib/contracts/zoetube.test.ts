@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bootstrapResponseSchema,
   childSchema,
   patchDailyWatchLimitPayloadSchema,
+  patchPasscodePayloadSchema,
   patchPasswordPayloadSchema,
   patchProfileSettingsPayloadSchema
 } from "@/lib/contracts/zoetube";
@@ -110,5 +112,50 @@ describe("settings contracts", () => {
       currentPassword: "old-password",
       password: "new-pass"
     });
+  });
+
+  it("accepts bootstrap app mode fields", () => {
+    expect(
+      bootstrapResponseSchema.parse({
+        configured: true,
+        authenticated: true,
+        appMode: "child",
+        childModeChildId: childId,
+        children: [],
+        selectedChildId: null,
+        childName: "Zoe",
+        householdName: "Home",
+        passcode: {
+          unlocked: false,
+          expiresAt: null
+        },
+        theme: "pink",
+        timeLimitEndBehavior: "sound",
+        timeLimitSoundRepeatSeconds: 10,
+        playback: null
+      })
+    ).toMatchObject({
+      appMode: "child",
+      childModeChildId: childId
+    });
+  });
+
+  it("requires both current and new passcodes to be four digits", () => {
+    expect(
+      patchPasscodePayloadSchema.parse({
+        currentPasscode: "1234",
+        passcode: "5678"
+      })
+    ).toEqual({
+      currentPasscode: "1234",
+      passcode: "5678"
+    });
+
+    expect(() =>
+      patchPasscodePayloadSchema.parse({
+        currentPasscode: "123",
+        passcode: "abcd"
+      })
+    ).toThrow();
   });
 });

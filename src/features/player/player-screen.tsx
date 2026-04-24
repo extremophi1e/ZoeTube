@@ -28,7 +28,6 @@ import { playGoodbyeSound, stopGoodbyeSound } from "@/lib/client-sound";
 import { isTimeLimitExpired } from "@/lib/time-limit";
 import { timeLimitBehaviorPlaysSound, timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { wrapIndex } from "@/lib/utils";
-import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
 import { CountdownPieTimer } from "@/features/player/countdown-pie-timer";
 import { PlaylistCarousel } from "@/features/player/playlist-carousel";
 import { TimeLimitGoodbyeScreen } from "@/features/player/time-limit-goodbye-screen";
@@ -49,6 +48,8 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
   return {
     configured: true,
     authenticated: true,
+    appMode: "parent",
+    childModeChildId: null,
     children: [],
     selectedChildId: null,
     householdName: null,
@@ -72,8 +73,6 @@ export function PlayerScreen() {
   });
   const [error, setError] = useState<string | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
-  const [passcodeOpen, setPasscodeOpen] = useState(false);
-  const [pendingExit, setPendingExit] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(() => isDocumentFullscreen());
   const [orientationLockSupported] = useState(() => isOrientationLockSupported());
   const [optimisticPlaybackPending, setOptimisticPlaybackPending] = useState(() => {
@@ -588,7 +587,7 @@ export function PlayerScreen() {
     }
   }
 
-  async function exitChildMode() {
+  async function exitPlayback() {
     try {
       stopWatchTelemetry(true);
       if (orientationLockSupported && !isStandalone) {
@@ -597,7 +596,7 @@ export function PlayerScreen() {
       await apiRequest("/api/playback/exit", { method: "POST" });
       router.push("/");
     } catch (exitError) {
-      setError(exitError instanceof Error ? exitError.message : "Unable to exit child mode.");
+      setError(exitError instanceof Error ? exitError.message : "Unable to close the player.");
     }
   }
 
@@ -651,28 +650,7 @@ export function PlayerScreen() {
   if (timeLimitScreenActive) {
     return (
       <main className="fixed left-0 top-0 h-[var(--zoetube-viewport-height)] w-screen overflow-hidden bg-black text-white">
-        <PasscodeDialog
-          open={passcodeOpen}
-          title="Exit child mode"
-          description="Leaving the active playlist requires the parent passcode."
-          onClose={() => {
-            setPasscodeOpen(false);
-            setPendingExit(false);
-          }}
-          onUnlocked={async () => {
-            setPasscodeOpen(false);
-            if (pendingExit) {
-              setPendingExit(false);
-              await exitChildMode();
-            }
-          }}
-        />
-        <TimeLimitGoodbyeScreen
-          onExit={() => {
-            setPendingExit(true);
-            setPasscodeOpen(true);
-          }}
-        />
+        <TimeLimitGoodbyeScreen onExit={() => void exitPlayback()} />
         {playback.timeLimitSeconds !== null ? (
           <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
             <CountdownPieTimer expired progress={0} />
@@ -684,23 +662,6 @@ export function PlayerScreen() {
 
   return (
     <main className="fixed left-0 top-0 h-[var(--zoetube-viewport-height)] w-screen overflow-hidden bg-black text-white">
-      <PasscodeDialog
-        open={passcodeOpen}
-        title="Exit child mode"
-        description="Leaving the active playlist requires the parent passcode."
-        onClose={() => {
-          setPasscodeOpen(false);
-          setPendingExit(false);
-        }}
-        onUnlocked={async () => {
-          setPasscodeOpen(false);
-          if (pendingExit) {
-            setPendingExit(false);
-            await exitChildMode();
-          }
-        }}
-      />
-
       <PlaylistCarousel
         currentIndex={playback.currentIndex}
         onClose={() => setQueueOpen(false)}
@@ -718,10 +679,7 @@ export function PlayerScreen() {
         fullscreenAvailable={!isStandalone && fullscreenSupported}
         isFullscreen={isFullscreen}
         onEnded={() => navigatePlayback("next")}
-        onExit={() => {
-          setPendingExit(true);
-          setPasscodeOpen(true);
-        }}
+        onExit={() => void exitPlayback()}
         onNext={() => navigatePlayback("next")}
         onOpenQueue={() => setQueueOpen(true)}
         onPlaybackStateChange={handlePlayerPlaybackStateChange}

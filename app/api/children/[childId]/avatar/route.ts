@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 
 import { CHILD_AVATAR_OUTPUT_MIME_TYPE, CHILD_AVATAR_UPLOAD_LIMIT_BYTES } from "@/lib/child-avatar";
-import { requireAuthContext } from "@/server/auth/session";
+import { requireAuthContext, requireParentMode } from "@/server/auth/session";
 import { getChildAvatar, saveChildAvatar } from "@/server/services/child-service";
 import { getSettings } from "@/server/services/settings-service";
 import { handleRouteError, HttpError, ok } from "@/server/http";
@@ -33,6 +33,7 @@ export async function GET(_request: Request, context: ChildAvatarRouteContext) {
 export async function POST(request: Request, context: ChildAvatarRouteContext) {
   try {
     const auth = await requireAuthContext();
+    requireParentMode(auth);
     const { childId } = await context.params;
     const formData = await request.formData();
     const avatar = formData.get("avatar");

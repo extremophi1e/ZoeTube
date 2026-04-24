@@ -1,0 +1,1 @@
+ALTER TABLE "auth_sessions" ADD COLUMN "child_mode_child_id" uuid;
