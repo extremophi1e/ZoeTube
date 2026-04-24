@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LoaderCircle, Plus } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Plus, Trash2 } from "lucide-react";
 
 import {
   CHILD_AVATAR_OUTPUT_MIME_TYPE,
@@ -20,6 +20,7 @@ type BusyAction =
   | "avatar"
   | "create-child"
   | "daily"
+  | "delete-child"
   | "email"
   | "end-behavior"
   | "password"
@@ -102,6 +103,7 @@ export function SettingsScreen() {
   const [currentPasswordForChange, setCurrentPasswordForChange] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [createChildOpen, setCreateChildOpen] = useState(false);
+  const [deleteProfileOpen, setDeleteProfileOpen] = useState(false);
   const [newChildNames, setNewChildNames] = useState("");
   const [avatarSourceFile, setAvatarSourceFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -458,6 +460,28 @@ export function SettingsScreen() {
     }
   }
 
+  async function deleteProfileAction() {
+    if (!settings) {
+      return;
+    }
+
+    setBusyAction("delete-child");
+    setError(null);
+    setNotice(null);
+
+    try {
+      await apiRequest(`/api/children/${settings.childId}`, {
+        method: "DELETE"
+      });
+      router.push("/");
+      router.refresh();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "Unable to delete this child profile.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   const theme = settings?.theme ?? "pink";
 
   return (
@@ -653,8 +677,12 @@ export function SettingsScreen() {
                   <ChildAvatar
                     avatarUrl={settings.avatarUrl}
                     className="mx-auto size-28 sm:size-32"
+                    editButtonClassName="size-8 sm:size-9"
+                    editMissingAvatarLabel={`Upload avatar for ${settings.childName}`}
                     fallbackClassName="text-5xl"
+                    isEditMissingAvatarDisabled={busyAction === "avatar"}
                     name={settings.childName}
+                    onEditMissingAvatar={() => avatarInputRef.current?.click()}
                   />
                   <input
                     accept={CHILD_AVATAR_SOURCE_MIME_TYPES.join(",")}
@@ -705,14 +733,22 @@ export function SettingsScreen() {
                       {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
                       Child
                     </button>
+                    <button
+                      className="button-secondary text-red-700"
+                      disabled={busyAction === "delete-child"}
+                      onClick={() => setDeleteProfileOpen(true)}
+                      type="button"
+                    >
+                      {busyAction === "delete-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      Delete profile
+                    </button>
                   </div>
                 </div>
               </div>
             </section>
 
             <section className="panel">
-              <p className="badge w-fit">Family account</p>
-              <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">Login email</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Family account email</p>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-2">
                   <span className="text-sm font-medium text-[var(--color-ink)]">New email</span>
@@ -807,6 +843,37 @@ export function SettingsScreen() {
               >
                 {busyAction === "create-child" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
                 Add child
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteProfileOpen && settings ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          onClick={() => setDeleteProfileOpen(false)}
+        >
+          <div className="panel w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+            <h2 className="font-display text-4xl text-[var(--color-ink)]">Delete &quot;{settings.childName}&quot;?</h2>
+            <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
+              This removes the child profile, playlists, watch stats, playback history, and settings for this child. This cannot be undone.
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                className="button-secondary text-red-700"
+                onClick={() => {
+                  setDeleteProfileOpen(false);
+                  void deleteProfileAction();
+                }}
+                type="button"
+              >
+                <Trash2 className="size-4" />
+                Delete profile
+              </button>
+              <button className="button-secondary" onClick={() => setDeleteProfileOpen(false)} type="button">
+                Cancel
               </button>
             </div>
           </div>

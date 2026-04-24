@@ -53,7 +53,7 @@ describe("SettingsScreen", () => {
     render(<SettingsScreen />);
 
     expect(await screen.findByDisplayValue("Zoe")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /upload avatar/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^upload avatar$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /child/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /dashboard/i }));

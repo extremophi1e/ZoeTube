@@ -1,6 +1,6 @@
 import { patchChildPayloadSchema } from "@/lib/contracts/zoetube";
 import { requireAuthContext } from "@/server/auth/session";
-import { renameChild } from "@/server/services/child-service";
+import { deleteChildProfile, renameChild } from "@/server/services/child-service";
 import { getSettings } from "@/server/services/settings-service";
 import { handleRouteError, ok, parseJsonBody } from "@/server/http";
 
@@ -19,6 +19,17 @@ export async function PATCH(request: Request, context: ChildRouteContext) {
     await renameChild(auth.householdId, childId, payload.name);
 
     return ok(await getSettings(auth, childId));
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
+
+export async function DELETE(_request: Request, context: ChildRouteContext) {
+  try {
+    const auth = await requireAuthContext();
+    const { childId } = await context.params;
+
+    return ok(await deleteChildProfile(auth.householdId, auth.parentUserId, childId));
   } catch (error) {
     return handleRouteError(error);
   }

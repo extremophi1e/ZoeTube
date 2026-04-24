@@ -1,10 +1,18 @@
 import { Buffer } from "node:buffer";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { buildChildAvatarUrl } from "@/lib/child-avatar";
 import type { Child, ThemePreference } from "@/lib/contracts/zoetube";
 import { getDb } from "@/server/db/client";
-import { children, parentUsers } from "@/server/db/schema";
+import {
+  children,
+  parentUsers,
+  playbackSessions,
+  playlists,
+  playlistVideos,
+  watchPlaybackIntervals,
+  watchSessions
+} from "@/server/db/schema";
 import { HttpError } from "@/server/http";
 import { selectThemeForChildName } from "@/server/services/theme-suggestion-service";
 
@@ -206,4 +214,77 @@ export async function saveChildAvatar(householdId: string, childId: string, avat
       updatedAt: now
     })
     .where(and(eq(children.id, childId), eq(children.householdId, householdId)));
+}
+
+export async function deleteChildProfile(householdId: string, parentUserId: string, childId: string) {
+  await getChild(householdId, childId);
+  const db = getDb();
+  const childRows = await db
+    .select({
+      id: children.id
+    })
+    .from(children)
+    .where(eq(children.householdId, householdId))
+    .orderBy(asc(children.sortOrder), asc(children.createdAt));
+
+  if (childRows.length <= 1) {
+    throw new HttpError("Add another child before deleting this profile.", 400);
+  }
+
+  const fallbackChildId = childRows.find((row) => row.id !== childId)?.id ?? null;
+  const [parentUser] = await db
+    .select({
+      selectedChildId: parentUsers.selectedChildId
+    })
+    .from(parentUsers)
+    .where(and(eq(parentUsers.id, parentUserId), eq(parentUsers.householdId, householdId)))
+    .limit(1);
+  const playlistRows = await db
+    .select({
+      id: playlists.id
+    })
+    .from(playlists)
+    .where(and(eq(playlists.householdId, householdId), eq(playlists.childId, childId)));
+  const playlistIds = playlistRows.map((playlist) => playlist.id);
+
+  await db.transaction(async (tx) => {
+    if (parentUser?.selectedChildId === childId) {
+      await tx
+        .update(parentUsers)
+        .set({
+          selectedChildId: fallbackChildId,
+          updatedAt: new Date()
+        })
+        .where(and(eq(parentUsers.id, parentUserId), eq(parentUsers.householdId, householdId)));
+    }
+
+    await tx
+      .delete(playbackSessions)
+      .where(and(eq(playbackSessions.householdId, householdId), eq(playbackSessions.childId, childId)));
+
+    await tx
+      .delete(watchPlaybackIntervals)
+      .where(and(eq(watchPlaybackIntervals.householdId, householdId), eq(watchPlaybackIntervals.childId, childId)));
+
+    await tx
+      .delete(watchSessions)
+      .where(and(eq(watchSessions.householdId, householdId), eq(watchSessions.childId, childId)));
+
+    if (playlistIds.length > 0) {
+      await tx.delete(playlistVideos).where(inArray(playlistVideos.playlistId, playlistIds));
+    }
+
+    await tx
+      .delete(playlists)
+      .where(and(eq(playlists.householdId, householdId), eq(playlists.childId, childId)));
+
+    await tx
+      .delete(children)
+      .where(and(eq(children.id, childId), eq(children.householdId, householdId)));
+  });
+
+  return {
+    children: await listChildren(householdId),
+    selectedChildId: parentUser?.selectedChildId === childId ? fallbackChildId : parentUser?.selectedChildId ?? fallbackChildId
+  };
 }

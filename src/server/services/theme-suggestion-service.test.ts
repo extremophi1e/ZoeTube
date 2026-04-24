@@ -15,9 +15,8 @@ describe("theme suggestion service", () => {
 
   it("parses JSON association responses", () => {
     expect(parseNameAssociationResponse('{"association":"girl"}')).toBe("girl");
-    expect(parseNameAssociationResponse('```json\n{"association":"boy"}\n```')).toBe("boy");
-    expect(parseNameAssociationResponse("girl")).toBe("girl");
-    expect(parseNameAssociationResponse("This name is more commonly associated with boys.")).toBe("boy");
+    expect(parseNameAssociationResponse('{"association":"boy"}')).toBe("boy");
+    expect(parseNameAssociationResponse('{"association":"unsure"}')).toBe("unsure");
     expect(parseNameAssociationResponse('{"association":"unknown"}')).toBe("unsure");
   });
 

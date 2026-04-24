@@ -65,18 +65,11 @@ export function parseNameAssociationResponse(text: string): NameAssociation {
     const parsed = JSON.parse(normalizedText) as { association?: unknown };
 
     if (parsed.association === "girl" || parsed.association === "boy" || parsed.association === "unsure") {
+      console.log("Parsed association from OpenAI response:", parsed.association);
       return parsed.association;
     }
   } catch {
-    const lowerText = normalizedText.toLowerCase();
-
-    if (lowerText.includes("girl")) {
-      return "girl";
-    }
-
-    if (lowerText.includes("boy")) {
-      return "boy";
-    }
+    // If parsing fails, we will return "unsure" below
   }
 
   return "unsure";
@@ -88,37 +81,34 @@ async function inferNameAssociationWithOpenAi(childName: string, options: Requir
 
   try {
     const response = await options.fetchImpl("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${options.apiKey}`,
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({
-        input:
-          `You choose ZoeTube theme colors from common first-name associations. ` +
-          `Do not infer identity. Only classify whether the first name is commonly associated with girls, boys, ` +
-          `or is unsure/ambiguous. Child first name: ${childName}`,
-        max_output_tokens: 40,
         model: options.model,
+        input: `Classify whether the first name is commonly associated with girls, boys, or is unsure/ambiguous. Return the "association" field with a value of "girl", "boy", or "unsure". Child first name: ${childName}`,
+        max_output_tokens: 1000,
         text: {
           format: {
-            additionalProperties: false,
+            type: "json_schema",
             name: "name_association",
+            strict: true,
             schema: {
+              type: "object",
               properties: {
                 association: {
-                  enum: ["girl", "boy", "unsure"],
-                  type: "string"
+                  type: "string",
+                  enum: ["girl", "boy", "unsure"]
                 }
               },
               required: ["association"],
-              type: "object"
-            },
-            strict: true,
-            type: "json_schema"
+              additionalProperties: false
+            }
           }
         }
       }),
-      headers: {
-        Authorization: `Bearer ${options.apiKey}`,
-        "Content-Type": "application/json"
-      },
-      method: "POST",
       signal: controller.signal
     });
 

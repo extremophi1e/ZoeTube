@@ -1,10 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
 
+import {
+  CHILD_AVATAR_OUTPUT_MIME_TYPE,
+  CHILD_AVATAR_SOURCE_LIMIT_BYTES,
+  CHILD_AVATAR_SOURCE_MIME_TYPES,
+  isSupportedChildAvatarSourceType
+} from "@/lib/child-avatar";
 import { apiRequest } from "@/lib/client-api";
 import type { AiSearchCandidate, BootstrapResponse, Child, Playlist, PlaylistVideo, SettingsResponse } from "@/lib/contracts/zoetube";
 import { primeGoodbyeSound, shouldPlayTimeLimitSound } from "@/lib/client-sound";
@@ -21,6 +27,7 @@ import {
 import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
 import { formatDuration } from "@/lib/utils";
 import { ChildAvatar } from "@/features/children/child-avatar";
+import { ChildAvatarCropDialog } from "@/features/settings/child-avatar-crop-dialog";
 import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
 type DashboardShellProps = {
@@ -143,6 +150,8 @@ function resolveDashboardEffectiveTimeLimitSeconds(
 
 export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: DashboardShellProps) {
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const optimisticAvatarUrlRef = useRef<string | null>(null);
   const [children, setChildren] = useState<Child[]>(bootstrap.children);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(bootstrap.selectedChildId);
   const selectedChild = useMemo(
@@ -173,12 +182,21 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [selectedAiIds, setSelectedAiIds] = useState<string[]>([]);
   const [aiWarning, setAiWarning] = useState<string | null>(null);
   const [activePlayback, setActivePlayback] = useState(bootstrap.playback);
+  const [avatarSourceFile, setAvatarSourceFile] = useState<File | null>(null);
+  const [avatarTargetChildId, setAvatarTargetChildId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [draggedVideoIndex, setDraggedVideoIndex] = useState<number | null>(null);
   const [dropTargetVideoIndex, setDropTargetVideoIndex] = useState<number | null>(null);
   const previousEditedPlaylistIdRef = useRef<string | null>(null);
+
+  const clearOptimisticAvatarUrl = useCallback(() => {
+    if (optimisticAvatarUrlRef.current) {
+      URL.revokeObjectURL(optimisticAvatarUrlRef.current);
+      optimisticAvatarUrlRef.current = null;
+    }
+  }, []);
 
   const loadPlaylists = useCallback(async () => {
     if (!selectedChild?.id) {
@@ -218,6 +236,8 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       setError(pendingError);
     }
   }, []);
+
+  useEffect(() => () => clearOptimisticAvatarUrl(), [clearOptimisticAvatarUrl]);
 
   useEffect(() => {
     setSelectedPlaylistId(null);
@@ -390,6 +410,87 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       if (previousChild) {
         document.documentElement.dataset.theme = previousChild.theme;
       }
+    }
+  }
+
+  function openAvatarPickerForChild(childId: string) {
+    setError(null);
+    setAvatarTargetChildId(childId);
+    avatarInputRef.current?.click();
+  }
+
+  function handleAvatarFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0] ?? null;
+    event.target.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    setError(null);
+
+    if (!avatarTargetChildId) {
+      return;
+    }
+
+    if (!isSupportedChildAvatarSourceType(file.type)) {
+      setError("Choose a PNG, JPG, or WebP image.");
+      return;
+    }
+
+    if (file.size > CHILD_AVATAR_SOURCE_LIMIT_BYTES) {
+      setError("Avatar images must be 2MB or smaller.");
+      return;
+    }
+
+    setAvatarSourceFile(file);
+  }
+
+  async function saveAvatar(blob: Blob) {
+    if (!avatarTargetChildId) {
+      return;
+    }
+
+    const targetChildId = avatarTargetChildId;
+    const previousChildren = children;
+    const optimisticAvatarUrl = URL.createObjectURL(blob);
+    clearOptimisticAvatarUrl();
+    optimisticAvatarUrlRef.current = optimisticAvatarUrl;
+
+    startTransition(() => {
+      setChildren((current) =>
+        current.map((child) => (child.id === targetChildId ? { ...child, avatarUrl: optimisticAvatarUrl } : child))
+      );
+    });
+    setIsBusy(true);
+    setBusyAction("avatar");
+    setError(null);
+
+    try {
+      const formData = new FormData();
+      formData.set("avatar", new File([blob], "avatar.webp", { type: CHILD_AVATAR_OUTPUT_MIME_TYPE }));
+      const response = await apiRequest<SettingsResponse>(`/api/children/${targetChildId}/avatar`, {
+        method: "POST",
+        body: formData
+      });
+
+      clearOptimisticAvatarUrl();
+      startTransition(() => {
+        setChildren((current) =>
+          current.map((child) => (child.id === targetChildId ? { ...child, avatarUrl: response.avatarUrl } : child))
+        );
+        setAvatarSourceFile(null);
+        setAvatarTargetChildId(null);
+      });
+    } catch (actionError) {
+      clearOptimisticAvatarUrl();
+      startTransition(() => {
+        setChildren(previousChildren);
+        setError(actionError instanceof Error ? actionError.message : "Unable to save avatar.");
+      });
+    } finally {
+      setIsBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -1074,6 +1175,14 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         />
       ) : null}
 
+      <input
+        accept={CHILD_AVATAR_SOURCE_MIME_TYPES.join(",")}
+        className="hidden"
+        onChange={handleAvatarFileChange}
+        ref={avatarInputRef}
+        type="file"
+      />
+
       {createPlaylistOpen ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
@@ -1376,35 +1485,44 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
 
         <div className="panel p-3 sm:p-4">
-          <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex flex-wrap gap-2 pb-1">
             {children.map((child) => {
               const isSelected = child.id === selectedChild?.id;
               return (
-                <button
-                  className={`group flex min-w-[5.75rem] shrink-0 flex-col items-center gap-2 rounded-[1.7rem] px-2 py-3 text-center transition hover:-translate-y-0.5 ${
+                <div
+                  className={`group relative min-w-[5.75rem] shrink-0 rounded-[1.7rem] px-2 py-3 text-center transition hover:-translate-y-0.5 ${
                     isSelected
                       ? "bg-[color:color-mix(in_oklab,var(--color-sun)_12%,white)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.08)]"
                       : "bg-white/45 text-[var(--color-ink-soft)] hover:bg-white/70 hover:text-[var(--color-ink)]"
                   }`}
-                  disabled={isBusy && busyAction === "select-child"}
                   key={child.id}
-                  onClick={() => void selectChildAction(child.id)}
-                  type="button"
                 >
-                  <ChildAvatar
-                    avatarUrl={child.avatarUrl}
-                    className={`size-[4.5rem] transition sm:size-20 ${
-                      isSelected
-                        ? "border-[var(--color-sun)] ring-4 ring-[color:color-mix(in_oklab,var(--color-sun)_24%,white)]"
-                        : "border-white/80 group-hover:border-[var(--color-sun)]/60"
-                    }`}
-                    fallbackClassName="text-3xl sm:text-4xl"
-                    name={child.name}
+                  <button
+                    aria-label={`Select ${child.name}`}
+                    className="absolute inset-0 rounded-[1.7rem]"
+                    onClick={() => void selectChildAction(child.id)}
+                    type="button"
                   />
-                  <span className={`max-w-full break-words text-xs font-semibold leading-4 ${isSelected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-soft)]"}`}>
-                    {child.name}
-                  </span>
-                </button>
+                  <div className="pointer-events-none relative z-10 flex flex-col items-center gap-2">
+                    <ChildAvatar
+                      avatarUrl={child.avatarUrl}
+                      className={`size-[4.5rem] transition sm:size-20 ${
+                        isSelected
+                          ? "border-[var(--color-sun)] ring-4 ring-[color:color-mix(in_oklab,var(--color-sun)_24%,white)]"
+                          : "border-white/80 group-hover:border-[var(--color-sun)]/60"
+                      }`}
+                      editButtonClassName="pointer-events-auto size-7 sm:size-8"
+                      editMissingAvatarLabel={`Upload avatar for ${child.name}`}
+                      fallbackClassName="text-3xl sm:text-4xl"
+                      isEditMissingAvatarDisabled={busyAction === "avatar"}
+                      name={child.name}
+                      onEditMissingAvatar={() => openAvatarPickerForChild(child.id)}
+                    />
+                    <span className={`max-w-full break-words text-xs font-semibold leading-4 ${isSelected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-soft)]"}`}>
+                      {child.name}
+                    </span>
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -1916,6 +2034,21 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
             </>
           </div>
         </aside>
+      ) : null}
+
+      {avatarSourceFile && avatarTargetChildId ? (
+        <ChildAvatarCropDialog
+          file={avatarSourceFile}
+          isSaving={busyAction === "avatar"}
+          key={`${avatarTargetChildId}-${avatarSourceFile.name}-${avatarSourceFile.lastModified}`}
+          onCancel={() => {
+            if (busyAction !== "avatar") {
+              setAvatarSourceFile(null);
+              setAvatarTargetChildId(null);
+            }
+          }}
+          onSave={saveAvatar}
+        />
       ) : null}
     </section>
   );

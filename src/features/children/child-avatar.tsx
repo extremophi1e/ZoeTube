@@ -2,17 +2,31 @@
 
 import { useState } from "react";
 import clsx from "clsx";
+import { Pencil } from "lucide-react";
 
 import { getChildAvatarFallback } from "@/lib/child-avatar";
 
 type ChildAvatarProps = {
   avatarUrl: string | null;
   className?: string;
+  editButtonClassName?: string;
+  editMissingAvatarLabel?: string;
   fallbackClassName?: string;
+  isEditMissingAvatarDisabled?: boolean;
   name: string;
+  onEditMissingAvatar?: () => void;
 };
 
-export function ChildAvatar({ avatarUrl, className, fallbackClassName, name }: ChildAvatarProps) {
+export function ChildAvatar({
+  avatarUrl,
+  className,
+  editButtonClassName,
+  editMissingAvatarLabel,
+  fallbackClassName,
+  isEditMissingAvatarDisabled = false,
+  name,
+  onEditMissingAvatar
+}: ChildAvatarProps) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const shouldShowImage = Boolean(avatarUrl) && avatarUrl !== failedAvatarUrl;
 
@@ -41,6 +55,24 @@ export function ChildAvatar({ avatarUrl, className, fallbackClassName, name }: C
           onError={() => setFailedAvatarUrl(avatarUrl)}
           src={avatarUrl ?? undefined}
         />
+      ) : null}
+
+      {!avatarUrl && onEditMissingAvatar ? (
+        <button
+          aria-label={editMissingAvatarLabel ?? `Upload avatar for ${name}`}
+          className={clsx(
+            "absolute bottom-0 right-0 z-10 inline-flex size-7 items-center justify-center rounded-full border border-white/90 bg-white text-[var(--color-ink)] shadow-[0_8px_16px_rgba(74,41,95,0.18)] transition hover:scale-[1.03] hover:bg-[color:color-mix(in_oklab,var(--color-sun)_18%,white)] disabled:cursor-not-allowed disabled:opacity-50",
+            editButtonClassName
+          )}
+          disabled={isEditMissingAvatarDisabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onEditMissingAvatar();
+          }}
+          type="button"
+        >
+          <Pencil className="size-3.5" />
+        </button>
       ) : null}
     </div>
   );

@@ -238,12 +238,12 @@ export function ChildAvatarCropDialog({ file, isSaving, onCancel, onSave }: Chil
         {error ? <div className="mt-4 rounded-3xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 
         <div className="mt-6 flex flex-wrap gap-3">
-          <button className="button-secondary" disabled={isSaving} onClick={onCancel} type="button">
-            Cancel
-          </button>
           <button className="button-primary" disabled={!isImageReady || isSaving} onClick={() => void handleSave()} type="button">
             {isSaving ? <LoaderCircle className="size-4 animate-spin" /> : null}
             Save avatar
+          </button>
+          <button className="button-secondary" disabled={isSaving} onClick={onCancel} type="button">
+            Cancel
           </button>
         </div>
       </div>
