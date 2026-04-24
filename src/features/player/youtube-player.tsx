@@ -217,7 +217,7 @@ export function YoutubePlayer({
   const progressLabel = formatDuration(Math.round(progress));
 
   return (
-    <div className="relative h-screen w-full overflow-hidden bg-black">
+    <div className="relative h-full w-full overflow-hidden bg-black">
       <div
         className="absolute inset-0 bg-black"
       >

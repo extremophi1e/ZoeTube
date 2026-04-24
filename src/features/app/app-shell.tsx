@@ -5,14 +5,23 @@ import { startTransition } from "react";
 
 import { apiRequest } from "@/lib/client-api";
 import type { BootstrapResponse } from "@/lib/contracts/zoetube";
+import { AuthLoadingSkeleton, DashboardLoadingSkeleton } from "@/features/dashboard/dashboard-skeleton";
 import { DashboardShell } from "@/features/dashboard/dashboard-shell";
 import { LoginForm } from "@/features/auth/login-form";
 import { SetupForm } from "@/features/auth/setup-form";
+import { readLoadingShellHint, type LoadingShellHint, writeLoadingShellHint } from "@/lib/loading-shell-hint";
 
-export function AppShell() {
+type AppShellProps = {
+  initialLoadingHint?: LoadingShellHint | null;
+};
+
+export function AppShell({ initialLoadingHint = null }: AppShellProps) {
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadingHint, setLoadingHint] = useState<LoadingShellHint | null>(initialLoadingHint);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const loadingShellMode = loadingHint?.mode ?? "auth";
+  const showLoadingShellChildSelector = loadingHint?.hasChildSelector ?? false;
   const updateBootstrap = useCallback((nextBootstrap: BootstrapResponse | null) => {
     startTransition(() => {
       setBootstrap(nextBootstrap);
@@ -22,9 +31,22 @@ export function AppShell() {
   const loadBootstrap = useCallback(async () => {
     try {
       const data = await apiRequest<BootstrapResponse>("/api/bootstrap");
+      const nextLoadingHint: LoadingShellHint = data.authenticated
+        ? {
+            hasChildSelector: data.children.length > 1,
+            mode: "dashboard",
+            theme: data.theme
+          }
+        : {
+            hasChildSelector: false,
+            mode: "auth",
+            theme: data.theme
+          };
+      writeLoadingShellHint(nextLoadingHint);
       startTransition(() => {
         setError(null);
         setBootstrap(data);
+        setLoadingHint(nextLoadingHint);
       });
     } catch (loadError) {
       startTransition(() => {
@@ -38,8 +60,15 @@ export function AppShell() {
   }, [loadBootstrap]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = bootstrap?.theme ?? "pink";
-  }, [bootstrap?.theme]);
+    const persistedLoadingHint = readLoadingShellHint();
+    if (persistedLoadingHint) {
+      setLoadingHint(persistedLoadingHint);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = bootstrap?.theme ?? loadingHint?.theme ?? "pink";
+  }, [bootstrap?.theme, loadingHint?.theme]);
 
   return (
     <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
@@ -47,16 +76,17 @@ export function AppShell() {
 
       <div className="mx-auto w-full max-w-5xl">
         {!bootstrap ? (
-          <section className="mx-auto grid min-h-[70vh] max-w-3xl place-items-center">
-            <div className="panel text-center">
-              <h1 className="mt-5 font-display text-6xl text-[var(--color-ink)]">Loading ZoeTube</h1>
-              {error ? (
-                <button className="button-primary mt-6" onClick={() => void loadBootstrap()} type="button">
+          <div className="bootstrap-loading-shell space-y-6">
+            {error ? (
+              <section className="panel border-red-200 bg-red-50 text-red-800">
+                <p>{error}</p>
+                <button className="button-primary mt-4" onClick={() => void loadBootstrap()} type="button">
                   Retry
                 </button>
-              ) : null}
-            </div>
-          </section>
+              </section>
+            ) : null}
+            {loadingShellMode === "dashboard" ? <DashboardLoadingSkeleton showChildSelector={showLoadingShellChildSelector} /> : <AuthLoadingSkeleton />}
+          </div>
         ) : null}
 
         {bootstrap && !bootstrap.authenticated && authMode === "signup" ? (

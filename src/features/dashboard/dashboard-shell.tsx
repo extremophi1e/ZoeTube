@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { startTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, LoaderCircle, LogOut, Menu, Pencil, Play, Plus, Search, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
 
 import {
   CHILD_AVATAR_OUTPUT_MIME_TYPE,
@@ -25,9 +26,11 @@ import {
   writePendingOptimisticPlayback
 } from "@/lib/optimistic-playback";
 import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
+import { writeLoadingShellHint } from "@/lib/loading-shell-hint";
 import { formatDuration } from "@/lib/utils";
 import { ChildAvatar } from "@/features/children/child-avatar";
 import { ChildAvatarCropDialog } from "@/features/settings/child-avatar-crop-dialog";
+import { PlaylistCardsSkeleton } from "@/features/dashboard/dashboard-skeleton";
 import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
 type DashboardShellProps = {
@@ -160,6 +163,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   );
   const dashboardTitle = selectedChild ? `${selectedChild.name}'s Playlists` : "Playlists";
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [playlistsLoading, setPlaylistsLoading] = useState(Boolean(bootstrap.selectedChildId ?? bootstrap.children[0]?.id));
   const [channelLinks, setChannelLinks] = useState<Record<string, string>>({});
   const [lightboxVideo, setLightboxVideo] = useState<PreviewVideo | null>(null);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
@@ -190,6 +194,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   const [draggedVideoIndex, setDraggedVideoIndex] = useState<number | null>(null);
   const [dropTargetVideoIndex, setDropTargetVideoIndex] = useState<number | null>(null);
   const previousEditedPlaylistIdRef = useRef<string | null>(null);
+  const playlistRequestIdRef = useRef(0);
 
   const clearOptimisticAvatarUrl = useCallback(() => {
     if (optimisticAvatarUrlRef.current) {
@@ -202,19 +207,43 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     if (!selectedChild?.id) {
       startTransition(() => {
         setPlaylists([]);
+        setPlaylistsLoading(false);
         setSelectedPlaylistId(null);
         setIsEditorOpen(false);
       });
       return;
     }
 
-    const data = await apiRequest<{ playlists: Playlist[] }>(
-      `/api/playlists?childId=${encodeURIComponent(selectedChild.id)}`
-    );
-    startTransition(() => {
-      setPlaylists(data.playlists);
-      setSelectedPlaylistId((current) => (current && data.playlists.some((playlist) => playlist.id === current) ? current : null));
-    });
+    const requestId = ++playlistRequestIdRef.current;
+    setPlaylistsLoading(true);
+
+    try {
+      const data = await apiRequest<{ playlists: Playlist[] }>(
+        `/api/playlists?childId=${encodeURIComponent(selectedChild.id)}`
+      );
+
+      if (requestId !== playlistRequestIdRef.current) {
+        return;
+      }
+
+      startTransition(() => {
+        setPlaylists(data.playlists);
+        setSelectedPlaylistId((current) => (current && data.playlists.some((playlist) => playlist.id === current) ? current : null));
+      });
+    } catch (loadError) {
+      if (requestId !== playlistRequestIdRef.current) {
+        return;
+      }
+
+      startTransition(() => {
+        setPlaylists([]);
+        setError(loadError instanceof Error ? loadError.message : "Unable to load playlists.");
+      });
+    } finally {
+      if (requestId === playlistRequestIdRef.current) {
+        setPlaylistsLoading(false);
+      }
+    }
   }, [selectedChild?.id]);
 
   useEffect(() => {
@@ -274,6 +303,28 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [lightboxVideo]);
+
+  useEffect(() => {
+    if (!playlistStartTarget) {
+      return;
+    }
+
+    const html = document.documentElement;
+    const body = document.body;
+    const previousHtmlOverflow = html.style.overflow;
+    const previousBodyOverflow = body.style.overflow;
+    const previousBodyOverscrollBehavior = body.style.overscrollBehavior;
+
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+
+    return () => {
+      html.style.overflow = previousHtmlOverflow;
+      body.style.overflow = previousBodyOverflow;
+      body.style.overscrollBehavior = previousBodyOverscrollBehavior;
+    };
+  }, [playlistStartTarget]);
 
   const selectedPlaylist = useMemo(
     () => (selectedPlaylistId ? playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null : null),
@@ -390,6 +441,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       setSelectedPlaylistId(null);
       setIsEditorOpen(false);
       setPlaylists([]);
+      setPlaylistsLoading(true);
     });
 
     if (nextChild) {
@@ -1144,6 +1196,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
   async function logoutAction() {
     const previousBootstrap = bootstrap;
     setMenuOpen(false);
+    writeLoadingShellHint({
+      hasChildSelector: false,
+      mode: "auth",
+      theme: bootstrap.theme
+    });
     onBootstrapUpdate({
       ...bootstrap,
       authenticated: false,
@@ -1271,41 +1328,42 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         </div>
       ) : null}
 
-      {playlistStartTarget ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
-          onClick={closePlaylistStartSheet}
-        >
-          <div
-            className="panel w-full max-w-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
+      {playlistStartTarget && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[70] grid min-h-[100dvh] place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+              onClick={closePlaylistStartSheet}
+            >
+              <div
+                className="panel my-auto w-full max-w-xl"
+                onClick={(event) => event.stopPropagation()}
+              >
             <p className="badge">Start watching</p>
             <h2 className="mt-4 font-display text-4xl text-[var(--color-ink)]">{playlistStartTarget.name}</h2>
             <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
               Choose a viewing time limit, or start with no limit.
             </p>
 
-            <div className="mt-5 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">
-                Daily watch time left
-              </p>
-              {playlistStartSettingsLoading ? (
-                <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Checking today&apos;s limit...</p>
-              ) : playlistStartSettings?.dailyWatch.enabled ? (
-                <p
-                  className={`mt-2 font-display text-3xl ${
-                    playlistStartSettings.dailyWatch.remainingSeconds < 0
-                      ? "text-[var(--color-danger)]"
-                      : "text-[var(--color-ink)]"
-                  }`}
-                >
-                  {formatWatchTimeLeft(playlistStartSettings.dailyWatch.remainingSeconds)}
+            {playlistStartSettingsLoading || playlistStartSettings?.dailyWatch.enabled ? (
+              <div className="mt-5 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">
+                  Daily watch time left
                 </p>
-              ) : (
-                <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Daily watch limits are off.</p>
-              )}
-            </div>
+                {playlistStartSettingsLoading ? (
+                  <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Checking today&apos;s limit...</p>
+                ) : (
+                  <p
+                    className={`mt-2 font-display text-3xl ${
+                      (playlistStartSettings?.dailyWatch.remainingSeconds ?? 0) < 0
+                        ? "text-[var(--color-danger)]"
+                        : "text-[var(--color-ink)]"
+                    }`}
+                  >
+                    {formatWatchTimeLeft(playlistStartSettings?.dailyWatch.remainingSeconds ?? 0)}
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             <div className="mt-6 grid grid-cols-3 gap-3">
               <button
@@ -1424,9 +1482,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                 </div>
               </div>
             ) : null}
-          </div>
-        </div>
-      ) : null}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
 
       {menuOpen ? (
         <button
@@ -1575,13 +1635,15 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
           </div>
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {playlists.length === 0 ? (
+            {playlistsLoading ? <PlaylistCardsSkeleton /> : null}
+
+            {!playlistsLoading && playlists.length === 0 ? (
               <div className="rounded-[2rem] border border-dashed border-[var(--color-sun)]/40 bg-white/60 p-6 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_70%,white)]">
                 No playlists yet. Click the <strong>+</strong> button to create your first playlist.
               </div>
             ) : null}
 
-            {playlists.map((playlist) => {
+            {!playlistsLoading && playlists.map((playlist) => {
               const isSelected = isEditorOpen && selectedPlaylist?.id === playlist.id;
               const coverVideo = playlist.videos[0] ?? null;
 

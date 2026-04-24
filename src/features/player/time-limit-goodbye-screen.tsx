@@ -8,7 +8,7 @@ type TimeLimitGoodbyeScreenProps = {
 
 export function TimeLimitGoodbyeScreen({ onExit }: TimeLimitGoodbyeScreenProps) {
   return (
-    <div className="relative grid h-screen place-items-center overflow-hidden bg-[linear-gradient(135deg,#fff5fb_0%,#ffe7f4_45%,#e6fff8_100%)] px-6 text-center text-[var(--color-ink)]">
+    <div className="relative grid h-full min-h-0 place-items-center overflow-hidden bg-[linear-gradient(135deg,#fff5fb_0%,#ffe7f4_45%,#e6fff8_100%)] px-6 text-center text-[var(--color-ink)]">
       <button
         aria-label="Exit child mode"
         className="absolute right-[max(env(safe-area-inset-right),1rem)] top-[max(env(safe-area-inset-top),1rem)] inline-flex size-8 items-center justify-center rounded-full border border-white/16 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/50"

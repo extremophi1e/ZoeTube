@@ -179,6 +179,30 @@ export function PlayerScreen() {
   }, [bootstrap?.theme]);
 
   useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const previousHtmlOverflow = html.style.overflow;
+    const previousHtmlHeight = html.style.height;
+    const previousBodyOverflow = body.style.overflow;
+    const previousBodyHeight = body.style.height;
+    const previousBodyOverscrollBehaviorY = body.style.overscrollBehaviorY;
+
+    html.style.overflow = "hidden";
+    html.style.height = "100dvh";
+    body.style.overflow = "hidden";
+    body.style.height = "100dvh";
+    body.style.overscrollBehaviorY = "none";
+
+    return () => {
+      html.style.overflow = previousHtmlOverflow;
+      html.style.height = previousHtmlHeight;
+      body.style.overflow = previousBodyOverflow;
+      body.style.height = previousBodyHeight;
+      body.style.overscrollBehaviorY = previousBodyOverscrollBehaviorY;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!optimisticPlaybackPending) {
       return;
     }
@@ -595,7 +619,7 @@ export function PlayerScreen() {
 
   if (!bootstrap) {
     return (
-      <main className="mx-auto grid min-h-screen max-w-4xl place-items-center px-4 text-center text-white">
+      <main className="mx-auto grid min-h-[100dvh] max-w-4xl place-items-center overflow-hidden px-4 text-center text-white">
         <div>
           <p className="badge border-white/20 bg-white/10 text-white">Loading child mode</p>
           <h1 className="mt-4 font-display text-5xl">Loading the playlist shell...</h1>
@@ -606,7 +630,7 @@ export function PlayerScreen() {
 
   if (!bootstrap.authenticated || !bootstrap.playback) {
     return (
-      <main className="mx-auto grid min-h-screen max-w-3xl place-items-center px-4 text-center text-white">
+      <main className="mx-auto grid min-h-[100dvh] max-w-3xl place-items-center overflow-hidden px-4 text-center text-white">
         <div className="panel max-w-xl bg-white/10 text-left">
           <p className="badge border-white/20 bg-white/10 text-white">Child mode unavailable</p>
           <h1 className="mt-4 font-display text-5xl text-white">No active playlist is ready to play.</h1>
@@ -626,7 +650,7 @@ export function PlayerScreen() {
 
   if (timeLimitScreenActive) {
     return (
-      <main className="relative h-screen overflow-hidden bg-black text-white">
+      <main className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black text-white">
         <PasscodeDialog
           open={passcodeOpen}
           title="Exit child mode"
@@ -659,7 +683,7 @@ export function PlayerScreen() {
   }
 
   return (
-    <main className="relative h-screen overflow-hidden bg-black text-white">
+    <main className="fixed inset-0 h-[100dvh] w-screen overflow-hidden bg-black text-white">
       <PasscodeDialog
         open={passcodeOpen}
         title="Exit child mode"
