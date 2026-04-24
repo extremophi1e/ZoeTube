@@ -8,6 +8,7 @@ import { ArrowLeft, LoaderCircle } from "lucide-react";
 import { apiRequest } from "@/lib/client-api";
 import type { WatchStatsResponse } from "@/lib/contracts/zoetube";
 import { ChildAvatar } from "@/features/children/child-avatar";
+import { YoutubePreviewLightbox } from "@/features/dashboard/youtube-preview-lightbox";
 
 function formatWatchDuration(totalSeconds: number) {
   const hours = Math.floor(totalSeconds / 3600);
@@ -41,6 +42,7 @@ export function WatchStatsScreen() {
   const [currentPage, setCurrentPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
 
   const loadStats = useCallback(async (page: number) => {
     setIsLoading(true);
@@ -78,6 +80,14 @@ export function WatchStatsScreen() {
   return (
     <main className="relative isolate min-h-[var(--zoetube-viewport-height)] overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
       <div aria-hidden="true" className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10 overflow-hidden" />
+
+      {previewVideoId ? (
+        <YoutubePreviewLightbox
+          onClose={() => setPreviewVideoId(null)}
+          title="Watched video preview"
+          videoId={previewVideoId}
+        />
+      ) : null}
 
       <div className="mx-auto grid w-full max-w-5xl gap-6">
         <div className="flex items-center justify-between gap-3">
@@ -162,16 +172,19 @@ export function WatchStatsScreen() {
                   {day.videos.length > 0 ? (
                     <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
                       {day.videos.map((video) => (
-                        <div
-                          className="overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_10px_22px_rgba(74,41,95,0.08)]"
+                        <button
+                          aria-label={`Preview watched video ${video.youtubeVideoId}`}
+                          className="overflow-hidden rounded-2xl border border-white/70 bg-white text-left shadow-[0_10px_22px_rgba(74,41,95,0.08)] transition hover:-translate-y-0.5 hover:shadow-lg cursor-pointer"
                           key={video.youtubeVideoId}
+                          onClick={() => setPreviewVideoId(video.youtubeVideoId)}
+                          type="button"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img alt="Watched video thumbnail" className="aspect-video w-full object-cover" src={video.thumbnailUrl} />
                           <p className="px-3 py-2 text-center text-xs font-semibold text-[var(--color-ink)]">
                             {formatWatchDuration(video.totalWatchSeconds)}
                           </p>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   ) : (

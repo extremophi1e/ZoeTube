@@ -1557,24 +1557,20 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
               Choose a viewing time limit, or start with no limit.
             </p>
 
-            {playlistStartSettingsLoading || playlistStartSettings?.dailyWatch.enabled ? (
+            {!playlistStartSettingsLoading && playlistStartSettings?.dailyWatch.enabled ? (
               <div className="mt-5 rounded-[1.5rem] border border-[rgba(217,76,151,0.14)] bg-white/70 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">
                   Daily watch time left
                 </p>
-                {playlistStartSettingsLoading ? (
-                  <p className="mt-2 text-sm text-[var(--color-ink-soft)]">Checking today&apos;s limit...</p>
-                ) : (
-                  <p
-                    className={`mt-2 font-display text-3xl ${
-                      (playlistStartSettings?.dailyWatch.remainingSeconds ?? 0) < 0
-                        ? "text-[var(--color-danger)]"
-                        : "text-[var(--color-ink)]"
-                    }`}
-                  >
-                    {formatWatchTimeLeft(playlistStartSettings?.dailyWatch.remainingSeconds ?? 0)}
-                  </p>
-                )}
+                <p
+                  className={`mt-2 font-display text-3xl ${
+                    (playlistStartSettings?.dailyWatch.remainingSeconds ?? 0) < 0
+                      ? "text-[var(--color-danger)]"
+                      : "text-[var(--color-ink)]"
+                  }`}
+                >
+                  {formatWatchTimeLeft(playlistStartSettings?.dailyWatch.remainingSeconds ?? 0)}
+                </p>
               </div>
             ) : null}
 
@@ -1819,30 +1815,29 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         <div className="panel">
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <button
-                  className={`whitespace-nowrap px-4 py-2 text-sm ${
-                    isChildMode
-                      ? "button-primary ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)]"
-                      : "button-secondary"
-                  }`}
-                  onClick={() => {
-                    setError(null);
-                    if (isChildMode) {
-                      setChildModePasscodeOpen(true);
-                      return;
-                    }
-
-                    setChildModePickerOpen(true);
-                  }}
-                  type="button"
-                >
-                  Child Mode
-                </button>
-              </div>
+              <div />
 
               {!isChildMode ? (
                 <div className="flex items-center gap-2">
+                  <button
+                    className={`whitespace-nowrap px-4 py-2 text-sm ${
+                      isChildMode
+                        ? "button-primary ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)]"
+                        : "button-secondary"
+                    }`}
+                    onClick={() => {
+                      setError(null);
+                      if (isChildMode) {
+                        setChildModePasscodeOpen(true);
+                        return;
+                      }
+
+                      setChildModePickerOpen(true);
+                    }}
+                    type="button"
+                  >
+                    Child Mode
+                  </button>
                   <button
                     className="button-secondary whitespace-nowrap px-4 py-2 text-sm"
                     onClick={() => {
@@ -1871,7 +1866,18 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                   </button>
                 </div>
               ) : (
-                <div />
+                <div className="flex items-center gap-2">
+                  <button
+                    className="button-primary whitespace-nowrap px-4 py-2 text-sm ring-2 ring-[color:color-mix(in_oklab,var(--color-teal)_24%,white)]"
+                    onClick={() => {
+                      setError(null);
+                      setChildModePasscodeOpen(true);
+                    }}
+                    type="button"
+                  >
+                    Child Mode
+                  </button>
+                </div>
               )}
             </div>
           </div>
