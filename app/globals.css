@@ -15,6 +15,10 @@
   --color-danger: #c95a72;
 }
 
+:root {
+  --zoetube-viewport-height: 100dvh;
+}
+
 html {
   color-scheme: light;
   overflow-x: clip;
@@ -34,7 +38,7 @@ html[data-theme="blue"] {
 }
 
 body {
-  min-height: 100vh;
+  min-height: var(--zoetube-viewport-height);
   overflow-x: clip;
   background:
     radial-gradient(circle at 12% 13%, rgba(255, 115, 184, 0.22), transparent 28%),

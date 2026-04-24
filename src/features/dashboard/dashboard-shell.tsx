@@ -312,16 +312,22 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     const html = document.documentElement;
     const body = document.body;
     const previousHtmlOverflow = html.style.overflow;
+    const previousHtmlHeight = html.style.height;
     const previousBodyOverflow = body.style.overflow;
+    const previousBodyHeight = body.style.height;
     const previousBodyOverscrollBehavior = body.style.overscrollBehavior;
 
     html.style.overflow = "hidden";
+    html.style.height = "var(--zoetube-viewport-height)";
     body.style.overflow = "hidden";
+    body.style.height = "var(--zoetube-viewport-height)";
     body.style.overscrollBehavior = "none";
 
     return () => {
       html.style.overflow = previousHtmlOverflow;
+      html.style.height = previousHtmlHeight;
       body.style.overflow = previousBodyOverflow;
+      body.style.height = previousBodyHeight;
       body.style.overscrollBehavior = previousBodyOverscrollBehavior;
     };
   }, [playlistStartTarget]);
@@ -1242,11 +1248,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
       {createPlaylistOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
           onClick={() => setCreatePlaylistOpen(false)}
         >
           <div
-            className="panel w-full max-w-md"
+            className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 className="font-display text-4xl text-[var(--color-ink)]">Create a playlist</h2>
@@ -1292,11 +1298,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
       {deletePlaylistOpen && selectedPlaylist ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
           onClick={() => setDeletePlaylistOpen(false)}
         >
           <div
-            className="panel w-full max-w-md"
+            className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto"
             onClick={(event) => event.stopPropagation()}
           >
             <h2 className="font-display text-4xl text-[var(--color-ink)]">Delete &quot;{selectedPlaylist.name}&quot;?</h2>
@@ -1331,11 +1337,11 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       {playlistStartTarget && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="fixed inset-0 z-[70] grid min-h-[100dvh] place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+              className="fixed left-0 top-0 z-[70] grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
               onClick={closePlaylistStartSheet}
             >
               <div
-                className="panel my-auto w-full max-w-xl"
+                className="panel my-auto w-full max-w-xl max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto"
                 onClick={(event) => event.stopPropagation()}
               >
             <p className="badge">Start watching</p>
@@ -1491,7 +1497,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       {menuOpen ? (
         <button
           aria-label="Close menu"
-          className="fixed inset-0 z-40 cursor-default"
+          className="fixed left-0 top-0 z-40 h-[var(--zoetube-viewport-height)] w-screen cursor-default"
           onClick={() => setMenuOpen(false)}
           type="button"
         />

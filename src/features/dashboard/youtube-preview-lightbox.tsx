@@ -72,11 +72,11 @@ export function YoutubePreviewLightbox({ title, videoId, onClose }: YoutubePrevi
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-black/80 p-4"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl overflow-hidden rounded-[2rem] bg-black shadow-2xl"
+        className="relative my-auto w-full max-w-5xl overflow-hidden rounded-[2rem] bg-black shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <button

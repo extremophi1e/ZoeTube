@@ -17,6 +17,10 @@ export const viewport: Viewport = {
   themeColor: "#ff73b8"
 };
 
+function buildViewportHeightBootstrapScript() {
+  return `(function(){var doc=document.documentElement;var set=function(){var viewport=window.visualViewport;var height=(viewport&&viewport.height)||window.innerHeight;if(height){doc.style.setProperty('--zoetube-viewport-height',height+'px');}};set();window.addEventListener('resize',set,{passive:true});window.addEventListener('orientationchange',set,{passive:true});if(window.visualViewport){window.visualViewport.addEventListener('resize',set,{passive:true});window.visualViewport.addEventListener('scroll',set,{passive:true});}})();`;
+}
+
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const cookieStore = await cookies();
   const loadingHint = readLoadingShellHintFromCookie(
@@ -34,7 +38,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       lang="en"
       suppressHydrationWarning
     >
-      <head />
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: buildViewportHeightBootstrapScript() }} />
+      </head>
       <body>
         <PwaRegistrar />
         {children}

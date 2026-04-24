@@ -181,10 +181,10 @@ export function ChildAvatarCropDialog({ file, isSaving, onCancel, onSave }: Chil
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+      className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
       onClick={onCancel}
     >
-      <div className="panel w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
+      <div className="panel my-auto w-full max-w-2xl max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <div className="flex justify-center">
           <div
             className="relative h-64 w-64 touch-none overflow-hidden rounded-[2rem] bg-[color:color-mix(in_oklab,var(--color-ink)_8%,white)]"

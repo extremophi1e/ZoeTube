@@ -76,7 +76,7 @@ export function WatchStatsScreen() {
   const showPagination = !isLoading && (stats?.totalDays ?? 0) > 10;
 
   return (
-    <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
+    <main className="relative isolate min-h-[var(--zoetube-viewport-height)] overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
       <div aria-hidden="true" className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10 overflow-hidden" />
 
       <div className="mx-auto grid w-full max-w-5xl gap-6">

@@ -39,7 +39,7 @@ export function PlaylistCarousel({ open, videos, currentIndex, onSelect, onClose
   return (
     <div
       aria-label="Playlist browser overlay"
-      className="fixed inset-0 z-40 bg-[color:color-mix(in_oklab,var(--color-ink)_68%,black)]/80 backdrop-blur-md"
+      className="fixed left-0 top-0 z-40 h-[var(--zoetube-viewport-height)] w-screen bg-[color:color-mix(in_oklab,var(--color-ink)_68%,black)]/80 backdrop-blur-md"
       onClick={onClose}
     >
       <div className="relative flex h-full flex-col justify-center overflow-hidden px-4">

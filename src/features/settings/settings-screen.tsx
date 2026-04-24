@@ -485,7 +485,7 @@ export function SettingsScreen() {
   const theme = settings?.theme ?? "pink";
 
   return (
-    <main className="relative isolate min-h-screen overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
+    <main className="relative isolate min-h-[var(--zoetube-viewport-height)] overflow-x-clip px-4 pb-10 pt-[max(env(safe-area-inset-top),1rem)] md:px-6">
       <div aria-hidden="true" className="ambient-glow ambient-grid pointer-events-none absolute inset-0 -z-10 overflow-hidden" />
 
       <div className="mx-auto grid w-full max-w-5xl gap-6">
@@ -811,10 +811,10 @@ export function SettingsScreen() {
 
       {createChildOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
           onClick={() => setCreateChildOpen(false)}
         >
-          <div className="panel w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+          <div className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
             <h2 className="font-display text-4xl text-[var(--color-ink)]">Add child profiles</h2>
             <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
               Enter one child name, or separate multiple names with commas.
@@ -854,10 +854,10 @@ export function SettingsScreen() {
 
       {deleteProfileOpen && settings ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
+          className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm"
           onClick={() => setDeleteProfileOpen(false)}
         >
-          <div className="panel w-full max-w-md" onClick={(event) => event.stopPropagation()}>
+          <div className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
             <h2 className="font-display text-4xl text-[var(--color-ink)]">Delete &quot;{settings.childName}&quot;?</h2>
             <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
               This removes the child profile, playlists, watch stats, playback history, and settings for this child. This cannot be undone.

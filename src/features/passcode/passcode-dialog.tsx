@@ -49,8 +49,8 @@ export function PasscodeDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm">
-      <div className="panel w-full max-w-md">
+    <div className="fixed left-0 top-0 z-50 grid h-[var(--zoetube-viewport-height)] w-screen place-items-center overflow-y-auto bg-[color:color-mix(in_oklab,var(--color-ink)_65%,black)]/60 p-5 backdrop-blur-sm">
+      <div className="panel my-auto w-full max-w-md max-h-[calc(var(--zoetube-viewport-height)-2.5rem)] overflow-y-auto">
         <div className="flex items-center gap-3">
           <div className="grid size-12 place-items-center rounded-2xl bg-[var(--color-sun)]/20 text-[var(--color-sun-deep)]">
             <Shield className="size-5" />
