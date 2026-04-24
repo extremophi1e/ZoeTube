@@ -490,15 +490,10 @@ export function SettingsScreen() {
 
         {!isLoading && settings ? (
           <>
-            <section className="panel">
-              <p className="badge w-fit">Child settings</p>
-              <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
-                {settings.childName}&apos;s Settings
-              </h1>
-              <p className="mt-3 text-sm text-[var(--color-ink-soft)]">
-                Theme, daily limits, and time&apos;s-up behavior only apply to this child profile.
-              </p>
-            </section>
+          
+            <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
+              {settings.childName}&apos;s Settings
+            </h1>
 
             <section className="panel">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Theme</p>
@@ -820,7 +815,6 @@ export function SettingsScreen() {
 
       {avatarSourceFile && settings ? (
         <ChildAvatarCropDialog
-          childName={settings.childName}
           file={avatarSourceFile}
           isSaving={busyAction === "avatar"}
           key={`${settings.childId}-${avatarSourceFile.name}-${avatarSourceFile.lastModified}`}

@@ -145,6 +145,11 @@ function getEffectiveIntervalEnd(interval: WatchInterval, now: Date, hardCapAt: 
   );
 }
 
+export function getWatchIntervalConsumedSeconds(interval: WatchInterval, now: Date, hardCapAt: Date | null = null) {
+  const endedAt = getEffectiveIntervalEnd(interval, now, hardCapAt);
+  return Math.max(0, Math.floor((endedAt.getTime() - interval.startedAt.getTime()) / 1000));
+}
+
 function getTimeLimitHardCap(session: Pick<WatchSession, "timeLimitEndsAt" | "timeLimitEnforced">) {
   return session.timeLimitEnforced ? session.timeLimitEndsAt : null;
 }
@@ -242,6 +247,32 @@ export async function closeWatchSession(householdId: string, watchSessionId: str
       })
       .where(and(eq(watchSessions.id, watchSessionId), eq(watchSessions.householdId, householdId)));
   });
+}
+
+export async function getWatchSessionTimeLimitProgress(householdId: string, watchSessionId: string, now = new Date()) {
+  const db = getDb();
+  const session = await getWatchSession(householdId, watchSessionId);
+
+  if (session.timeLimitSeconds === null) {
+    return {
+      remainingSeconds: null,
+      timeLimitExpired: false
+    };
+  }
+
+  const intervals = await db
+    .select()
+    .from(watchPlaybackIntervals)
+    .where(and(eq(watchPlaybackIntervals.householdId, householdId), eq(watchPlaybackIntervals.watchSessionId, watchSessionId)))
+    .orderBy(asc(watchPlaybackIntervals.startedAt));
+
+  const consumedSeconds = intervals.reduce((total, interval) => total + getWatchIntervalConsumedSeconds(interval, now), 0);
+  const remainingSeconds = Math.max(0, session.timeLimitSeconds - consumedSeconds);
+
+  return {
+    remainingSeconds,
+    timeLimitExpired: remainingSeconds <= 0
+  };
 }
 
 export async function recordWatchHeartbeat(householdId: string, payload: WatchHeartbeatPayload) {

@@ -1455,7 +1455,6 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
 
             {playlists.map((playlist) => {
               const isSelected = isEditorOpen && selectedPlaylist?.id === playlist.id;
-              const isActive = activePlayback?.playlistId === playlist.id;
               const coverVideo = playlist.videos[0] ?? null;
 
               return (
@@ -1502,10 +1501,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
                       </button>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          {isActive ? (
-                            <p className="text-xs uppercase tracking-[0.25em] text-[var(--color-sun-deep)]">Active now</p>
-                          ) : null}
-                          <h3 className={`${isActive ? "mt-2" : ""} break-words text-2xl font-semibold text-[var(--color-ink)]`}>
+                          <h3 className="break-words text-2xl font-semibold text-[var(--color-ink)]">
                             {playlist.name}
                           </h3>
                           <p className="mt-2 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">

@@ -11,7 +11,6 @@ const MAX_ZOOM = 3;
 const ZOOM_STEP = 0.01;
 
 type ChildAvatarCropDialogProps = {
-  childName: string;
   file: File;
   isSaving: boolean;
   onCancel: () => void;
@@ -51,7 +50,7 @@ function getViewportMetrics(width: number, height: number, zoom: number) {
   };
 }
 
-export function ChildAvatarCropDialog({ childName, file, isSaving, onCancel, onSave }: ChildAvatarCropDialogProps) {
+export function ChildAvatarCropDialog({ file, isSaving, onCancel, onSave }: ChildAvatarCropDialogProps) {
   const imageRef = useRef<HTMLImageElement | null>(null);
   const dragStateRef = useRef<{
     pointerId: number;
@@ -186,12 +185,7 @@ export function ChildAvatarCropDialog({ childName, file, isSaving, onCancel, onS
       onClick={onCancel}
     >
       <div className="panel w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
-        <h2 className="font-display text-4xl text-[var(--color-ink)]">Crop {childName}&apos;s avatar</h2>
-        <p className="mt-3 text-sm text-[color:color-mix(in_oklab,var(--color-ink)_72%,white)]">
-          Drag to reposition the photo, then use zoom until it looks right.
-        </p>
-
-        <div className="mt-6 flex justify-center">
+        <div className="flex justify-center">
           <div
             className="relative h-64 w-64 touch-none overflow-hidden rounded-[2rem] bg-[color:color-mix(in_oklab,var(--color-ink)_8%,white)]"
             onPointerDown={handlePointerDown}
@@ -221,7 +215,7 @@ export function ChildAvatarCropDialog({ childName, file, isSaving, onCancel, onS
               </div>
             ) : null}
 
-            <div className="pointer-events-none absolute inset-4 rounded-full border-2 border-white/90 shadow-[0_0_0_999px_rgba(27,24,41,0.42)]" />
+            <div className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/90 shadow-[0_0_0_999px_rgba(27,24,41,0.42)]" />
           </div>
         </div>
 

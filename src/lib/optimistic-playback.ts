@@ -48,6 +48,7 @@ export function buildOptimisticPlaybackSession(
     requestedTimeLimitMinutes: options.requestedTimeLimitMinutes ?? null,
     timeLimitMinutes: effectiveTimeLimitSeconds === null ? null : Math.ceil(effectiveTimeLimitSeconds / 60),
     timeLimitSeconds: effectiveTimeLimitSeconds,
+    remainingTimeLimitSeconds: effectiveTimeLimitSeconds,
     timeLimitStartedAt: effectiveTimeLimitSeconds === null ? null : now,
     timeLimitEndsAt: timeLimitEndsAt ? toIsoString(timeLimitEndsAt) : null,
     timeLimitExpired: effectiveTimeLimitSeconds === 0,

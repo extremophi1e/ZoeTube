@@ -25,7 +25,7 @@ import {
   unlockOrientation
 } from "@/lib/fullscreen";
 import { playGoodbyeSound, stopGoodbyeSound } from "@/lib/client-sound";
-import { getCountdownProgress, isTimeLimitExpired } from "@/lib/time-limit";
+import { isTimeLimitExpired } from "@/lib/time-limit";
 import { timeLimitBehaviorPlaysSound, timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { wrapIndex } from "@/lib/utils";
 import { PasscodeDialog } from "@/features/passcode/passcode-dialog";
@@ -41,7 +41,7 @@ type WatchTelemetryContext = {
   thumbnailUrl: string | null;
 };
 
-type PlayerPlaybackState = "playing" | "paused" | "ended";
+type PlayerPlaybackState = "buffering" | "playing" | "paused" | "ended";
 
 const WATCH_HEARTBEAT_INTERVAL_MS = 10_000;
 
@@ -80,7 +80,11 @@ export function PlayerScreen() {
     const optimisticRecord = readOptimisticPlaybackRecord();
     return optimisticRecord?.status === "pending";
   });
-  const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
+  const [playerPlaybackState, setPlayerPlaybackState] = useState<PlayerPlaybackState>("buffering");
+  const [countdownTickMs, setCountdownTickMs] = useState(() => Date.now());
+  const [remainingTimeLimitSeconds, setRemainingTimeLimitSeconds] = useState<number | null>(
+    bootstrap?.playback?.remainingTimeLimitSeconds ?? null
+  );
   const [fullscreenSupported] = useState(() => isFullscreenSupported());
   const [isStandalone] = useState(() => isStandaloneDisplayMode());
   const heartbeatTimerRef = useRef<number | null>(null);
@@ -94,20 +98,36 @@ export function PlayerScreen() {
     youtubeVideoId: null,
     thumbnailUrl: null
   });
+  const playbackCountdownStartedAtRef = useRef<number | null>(null);
   const playback = bootstrap?.playback ?? null;
   const currentVideo = playback ? playback.videos[playback.currentIndex] : null;
   const timeLimitEndBehavior = bootstrap?.timeLimitEndBehavior ?? "screen";
   const timeLimitSoundRepeatSeconds = bootstrap?.timeLimitSoundRepeatSeconds ?? 0;
-  const timeLimitNow = new Date(timerNowMs);
+  const liveRemainingTimeLimitSeconds =
+    remainingTimeLimitSeconds === null
+      ? null
+      : Math.max(
+          0,
+          remainingTimeLimitSeconds -
+            (playerPlayingRef.current && playbackCountdownStartedAtRef.current !== null
+              ? (countdownTickMs - playbackCountdownStartedAtRef.current) / 1000
+              : 0)
+        );
   const timeLimitExpired = playback
-    ? playback.timeLimitExpired || isTimeLimitExpired(playback.timeLimitEndsAt, timeLimitNow)
+    ? playback.timeLimitExpired || (liveRemainingTimeLimitSeconds !== null ? liveRemainingTimeLimitSeconds <= 0 : isTimeLimitExpired(playback.timeLimitEndsAt))
     : false;
   const timeLimitScreenActive = timeLimitExpired && timeLimitBehaviorShowsScreen(timeLimitEndBehavior);
-  const timeLimitSoundKey = playback?.timeLimitEndsAt
-    ? `${playback.watchSessionId ?? playback.startedAt}:${playback.timeLimitEndsAt}`
+  const timeLimitSoundKey = playback
+    ? playback.timeLimitEndsAt
+      ? `${playback.watchSessionId ?? playback.startedAt}:${playback.timeLimitEndsAt}`
+      : playback.timeLimitSeconds !== null
+        ? `${playback.watchSessionId ?? playback.startedAt}:${playback.timeLimitSeconds}`
+        : null
     : null;
   const countdownProgress = playback
-    ? getCountdownProgress(playback.timeLimitStartedAt, playback.timeLimitEndsAt, timeLimitNow)
+    ? playback.timeLimitSeconds !== null && playback.timeLimitSeconds > 0 && liveRemainingTimeLimitSeconds !== null
+      ? Math.min(Math.max(liveRemainingTimeLimitSeconds / playback.timeLimitSeconds, 0), 1)
+      : 1
     : 1;
 
   const loadBootstrap = useCallback(async () => {
@@ -251,17 +271,30 @@ export function PlayerScreen() {
   }, [isStandalone, orientationLockSupported]);
 
   useEffect(() => {
+    setRemainingTimeLimitSeconds(playback?.remainingTimeLimitSeconds ?? null);
+    playbackCountdownStartedAtRef.current = null;
+    playerPlayingRef.current = false;
+    setPlayerPlaybackState("buffering");
+  }, [playback?.currentVideoId, playback?.remainingTimeLimitSeconds, playback?.watchSessionId]);
+
+  useEffect(() => {
     if (!playback?.timeLimitEndsAt) {
+      if (playback?.timeLimitSeconds === null) {
+        return;
+      }
+    }
+
+    if (playerPlaybackState !== "playing" || remainingTimeLimitSeconds === null) {
       return;
     }
 
-    setTimerNowMs(Date.now());
+    setCountdownTickMs(Date.now());
     const timer = window.setInterval(() => {
-      setTimerNowMs(Date.now());
+      setCountdownTickMs(Date.now());
     }, 250);
 
     return () => window.clearInterval(timer);
-  }, [playback?.timeLimitEndsAt]);
+  }, [playback?.timeLimitEndsAt, playback?.timeLimitSeconds, playerPlaybackState, remainingTimeLimitSeconds]);
 
   const clearHeartbeatTimer = useCallback(() => {
     if (heartbeatTimerRef.current !== null) {
@@ -408,12 +441,26 @@ export function PlayerScreen() {
   }, [startWatchTelemetry, stopWatchTelemetry]);
 
   function handlePlayerPlaybackStateChange(state: PlayerPlaybackState) {
+    setPlayerPlaybackState(state);
+
     if (state === "playing") {
+      if (!playerPlayingRef.current) {
+        playbackCountdownStartedAtRef.current = Date.now();
+        setCountdownTickMs(Date.now());
+      }
       playerPlayingRef.current = true;
       startWatchTelemetry();
       return;
     }
 
+    if (playerPlayingRef.current && playbackCountdownStartedAtRef.current !== null) {
+      const elapsedSeconds = Math.max(0, (Date.now() - playbackCountdownStartedAtRef.current) / 1000);
+      setRemainingTimeLimitSeconds((current) =>
+        current === null ? null : Math.max(0, current - elapsedSeconds)
+      );
+    }
+
+    playbackCountdownStartedAtRef.current = null;
     playerPlayingRef.current = false;
     stopWatchTelemetry();
   }
@@ -457,6 +504,9 @@ export function PlayerScreen() {
       return;
     }
 
+    setRemainingTimeLimitSeconds(0);
+    setPlayerPlaybackState("paused");
+    playbackCountdownStartedAtRef.current = null;
     playerPlayingRef.current = false;
     setQueueOpen(false);
     stopWatchTelemetry(true);
@@ -599,7 +649,7 @@ export function PlayerScreen() {
             setPasscodeOpen(true);
           }}
         />
-        {playback.timeLimitEndsAt ? (
+        {playback.timeLimitSeconds !== null ? (
           <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
             <CountdownPieTimer expired progress={0} />
           </div>
@@ -660,7 +710,7 @@ export function PlayerScreen() {
         videoId={currentVideo.youtubeVideoId}
       />
 
-      {playback.timeLimitEndsAt ? (
+      {playback.timeLimitSeconds !== null ? (
         <div className="pointer-events-none absolute left-[max(env(safe-area-inset-left),1rem)] top-[max(env(safe-area-inset-top),1rem)] z-30">
           <CountdownPieTimer expired={timeLimitExpired} progress={timeLimitExpired ? 0 : countdownProgress} />
         </div>

@@ -87,12 +87,9 @@ export function WatchStatsScreen() {
         </div>
 
         {stats ? (
-          <section className="panel">
-            <p className="badge w-fit">Watch Stats</p>
-            <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
-              {stats.childName}&apos;s Watch Stats
-            </h1>
-          </section>
+          <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
+            {stats.childName}&apos;s Watch Stats
+          </h1>
         ) : null}
 
         {error ? (

@@ -16,6 +16,7 @@ type ThemeSuggestionOptions = {
 type OpenAiResponsePayload = {
   output?: Array<{
     content?: Array<{
+      type?: string;
       text?: string;
     }>;
   }>;
@@ -54,15 +55,28 @@ function extractOpenAiText(payload: OpenAiResponsePayload) {
 }
 
 export function parseNameAssociationResponse(text: string): NameAssociation {
-  const jsonText = text
+  const normalizedText = text
     .trim()
     .replace(/^```(?:json)?/i, "")
     .replace(/```$/i, "")
     .trim();
-  const parsed = JSON.parse(jsonText) as { association?: unknown };
 
-  if (parsed.association === "girl" || parsed.association === "boy" || parsed.association === "unsure") {
-    return parsed.association;
+  try {
+    const parsed = JSON.parse(normalizedText) as { association?: unknown };
+
+    if (parsed.association === "girl" || parsed.association === "boy" || parsed.association === "unsure") {
+      return parsed.association;
+    }
+  } catch {
+    const lowerText = normalizedText.toLowerCase();
+
+    if (lowerText.includes("girl")) {
+      return "girl";
+    }
+
+    if (lowerText.includes("boy")) {
+      return "boy";
+    }
   }
 
   return "unsure";
@@ -75,19 +89,30 @@ async function inferNameAssociationWithOpenAi(childName: string, options: Requir
   try {
     const response = await options.fetchImpl("https://api.openai.com/v1/responses", {
       body: JSON.stringify({
-        input: [
-          {
-            role: "system",
-            content:
-              "You choose ZoeTube theme colors from common first-name associations. Do not infer identity; only classify whether the first name is commonly associated with girls, boys, or is unsure/ambiguous. Return exactly JSON: {\"association\":\"girl\"}, {\"association\":\"boy\"}, or {\"association\":\"unsure\"}."
-          },
-          {
-            role: "user",
-            content: `Child first name: ${childName}`
-          }
-        ],
+        input:
+          `You choose ZoeTube theme colors from common first-name associations. ` +
+          `Do not infer identity. Only classify whether the first name is commonly associated with girls, boys, ` +
+          `or is unsure/ambiguous. Child first name: ${childName}`,
         max_output_tokens: 40,
-        model: options.model
+        model: options.model,
+        text: {
+          format: {
+            additionalProperties: false,
+            name: "name_association",
+            schema: {
+              properties: {
+                association: {
+                  enum: ["girl", "boy", "unsure"],
+                  type: "string"
+                }
+              },
+              required: ["association"],
+              type: "object"
+            },
+            strict: true,
+            type: "json_schema"
+          }
+        }
       }),
       headers: {
         Authorization: `Bearer ${options.apiKey}`,
@@ -131,7 +156,7 @@ export async function selectThemeForChildName(
     apiKey,
     fetchImpl: options.fetchImpl ?? fetch,
     model: options.model ?? env.openAiModel,
-    timeoutMs: options.timeoutMs ?? 2500
+    timeoutMs: options.timeoutMs ?? 5000
   });
 
   return pickThemeFromNameAssociation(association, randomTheme);

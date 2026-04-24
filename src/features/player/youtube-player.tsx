@@ -17,10 +17,12 @@ type YoutubePlayerProps = {
   onPrevious: () => void | Promise<void>;
   onEnded: () => void | Promise<void>;
   onOpenQueue: () => void;
-  onPlaybackStateChange?: (state: "playing" | "paused" | "ended") => void;
+  onPlaybackStateChange?: (state: "buffering" | "playing" | "paused" | "ended") => void;
   onExit: () => void;
   onToggleFullscreen: () => void;
 };
+
+const YOUTUBE_BUFFERING_STATE = 3;
 
 export function YoutubePlayer({
   videoId,
@@ -53,7 +55,7 @@ export function YoutubePlayer({
   const handleEnded = useEffectEvent(() => {
     void onEnded();
   });
-  const handlePlaybackStateChange = useEffectEvent((state: "playing" | "paused" | "ended") => {
+  const handlePlaybackStateChange = useEffectEvent((state: "buffering" | "playing" | "paused" | "ended") => {
     onPlaybackStateChange?.(state);
   });
   const iframeSrc = buildYoutubeEmbedUrl(videoId, {
@@ -98,6 +100,20 @@ export function YoutubePlayer({
     showControls();
     scheduleHideControls();
   }, [scheduleHideControls, showControls]);
+
+  const handleSurfaceTap = useCallback(() => {
+    if (performance.now() < controlsRevealArmedAtRef.current) {
+      return;
+    }
+
+    if (playerRef.current && isReady && !isPlayingRef.current) {
+      playerRef.current.playVideo();
+      return;
+    }
+
+    showControls();
+    scheduleHideControls();
+  }, [isReady, scheduleHideControls, showControls]);
 
   useEffect(() => {
     let cancelled = false;
@@ -145,6 +161,9 @@ export function YoutubePlayer({
                   showControls();
                 }
                 scheduleHideControls();
+              } else if (state === YOUTUBE_BUFFERING_STATE) {
+                handlePlaybackStateChange("buffering");
+                clearHideControlsTimer();
               } else if (state === playerState.PAUSED) {
                 handlePlaybackStateChange("paused");
                 clearHideControlsTimer();
@@ -218,18 +237,19 @@ export function YoutubePlayer({
       <div
         aria-label={`Video surface for ${title}`}
         className="absolute inset-0 z-10"
-        onClick={registerInteraction}
+        onClick={handleSurfaceTap}
         onMouseMove={registerInteraction}
         onTouchEnd={(event) => {
-          registerInteraction();
-
           if (touchStartY === null) {
+            handleSurfaceTap();
             return;
           }
 
           const delta = touchStartY - event.changedTouches[0].clientY;
           if (delta > 60) {
             onOpenQueue();
+          } else {
+            handleSurfaceTap();
           }
           setTouchStartY(null);
         }}

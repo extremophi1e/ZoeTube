@@ -41,6 +41,7 @@ export const playbackSessionSchema = z.object({
   requestedTimeLimitMinutes: z.number().int().min(MIN_CUSTOM_TIME_LIMIT_MINUTES).max(MAX_CUSTOM_TIME_LIMIT_MINUTES).nullable(),
   timeLimitMinutes: z.number().int().nonnegative().nullable(),
   timeLimitSeconds: z.number().int().nonnegative().nullable(),
+  remainingTimeLimitSeconds: z.number().nonnegative().nullable(),
   timeLimitStartedAt: z.string().nullable(),
   timeLimitEndsAt: z.string().nullable(),
   timeLimitExpired: z.boolean(),

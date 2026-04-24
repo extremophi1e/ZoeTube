@@ -12,12 +12,13 @@ import {
   normalizeDailyWatchTimezone,
   resolveEffectiveTimeLimitSeconds
 } from "@/server/services/daily-watch-service";
-import { closeWatchSession, createWatchSession } from "@/server/services/watch-stats-service";
+import { closeWatchSession, createWatchSession, getWatchSessionTimeLimitProgress } from "@/server/services/watch-stats-service";
 
 type PlaybackLimitSnapshot = {
   dailyLimitOverride: boolean;
   dailyLimitWindowEndsAt: Date | null;
   dailyLimitWindowStartedAt: Date | null;
+  remainingTimeLimitSeconds: number | null;
   requestedTimeLimitMinutes: number | null;
   timeLimitEndsAt: Date | null;
   timeLimitMinutes: number | null;
@@ -76,9 +77,11 @@ function buildPlaybackSession(
     requestedTimeLimitMinutes: limit.requestedTimeLimitMinutes,
     timeLimitMinutes: limit.timeLimitMinutes,
     timeLimitSeconds: limit.timeLimitSeconds,
+    remainingTimeLimitSeconds: limit.remainingTimeLimitSeconds,
     timeLimitStartedAt: limit.timeLimitStartedAt ? toIsoString(limit.timeLimitStartedAt) : null,
     timeLimitEndsAt: limit.timeLimitEndsAt ? toIsoString(limit.timeLimitEndsAt) : null,
-    timeLimitExpired: isTimeLimitExpired(limit.timeLimitEndsAt),
+    timeLimitExpired:
+      limit.remainingTimeLimitSeconds !== null ? limit.remainingTimeLimitSeconds <= 0 : isTimeLimitExpired(limit.timeLimitEndsAt),
     dailyLimitOverride: limit.dailyLimitOverride,
     dailyLimitWindowStartedAt: limit.dailyLimitWindowStartedAt ? toIsoString(limit.dailyLimitWindowStartedAt) : null,
     dailyLimitWindowEndsAt: limit.dailyLimitWindowEndsAt ? toIsoString(limit.dailyLimitWindowEndsAt) : null,
@@ -113,6 +116,13 @@ export async function getPlaybackSession(householdId: string): Promise<PlaybackS
   }
 
   const { playlist, videos } = await getPlayablePlaylist(householdId, session.playlistId);
+  const timeLimitProgress =
+    session.watchSessionId && session.timeLimitSeconds !== null
+      ? await getWatchSessionTimeLimitProgress(householdId, session.watchSessionId)
+      : {
+          remainingSeconds: session.timeLimitSeconds,
+          timeLimitExpired: false
+        };
   return buildPlaybackSession(
     playlist,
     videos,
@@ -122,6 +132,7 @@ export async function getPlaybackSession(householdId: string): Promise<PlaybackS
     session.watchSessionId,
     {
       requestedTimeLimitMinutes: session.requestedTimeLimitMinutes,
+      remainingTimeLimitSeconds: timeLimitProgress.remainingSeconds,
       timeLimitMinutes: session.timeLimitMinutes,
       timeLimitSeconds: session.timeLimitSeconds,
       timeLimitStartedAt: session.timeLimitStartedAt,
@@ -294,7 +305,15 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
     timeLimitEnforced = watchSession?.timeLimitEnforced ?? true;
   }
 
-  if (timeLimitEnforced && isTimeLimitExpired(session.timeLimitEndsAt)) {
+  const timeLimitProgress =
+    session.watchSessionId && session.timeLimitSeconds !== null
+      ? await getWatchSessionTimeLimitProgress(householdId, session.watchSessionId)
+      : {
+          remainingSeconds: session.timeLimitSeconds,
+          timeLimitExpired: false
+        };
+
+  if (timeLimitEnforced && timeLimitProgress.timeLimitExpired) {
     throw new HttpError("The viewing time limit has ended.", 403);
   }
 
@@ -332,6 +351,7 @@ export async function navigatePlayback(householdId: string, payload: NavigatePla
     session.watchSessionId,
     {
       requestedTimeLimitMinutes: session.requestedTimeLimitMinutes,
+      remainingTimeLimitSeconds: timeLimitProgress.remainingSeconds,
       timeLimitMinutes: session.timeLimitMinutes,
       timeLimitSeconds: session.timeLimitSeconds,
       timeLimitStartedAt: session.timeLimitStartedAt,

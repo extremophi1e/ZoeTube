@@ -16,6 +16,8 @@ describe("theme suggestion service", () => {
   it("parses JSON association responses", () => {
     expect(parseNameAssociationResponse('{"association":"girl"}')).toBe("girl");
     expect(parseNameAssociationResponse('```json\n{"association":"boy"}\n```')).toBe("boy");
+    expect(parseNameAssociationResponse("girl")).toBe("girl");
+    expect(parseNameAssociationResponse("This name is more commonly associated with boys.")).toBe("boy");
     expect(parseNameAssociationResponse('{"association":"unknown"}')).toBe("unsure");
   });
 
@@ -37,6 +39,7 @@ describe("theme suggestion service", () => {
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://api.openai.com/v1/responses",
       expect.objectContaining({
+        body: expect.stringContaining('"json_schema"'),
         method: "POST"
       })
     );
