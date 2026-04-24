@@ -29,6 +29,7 @@ describe("WatchStatsScreen", () => {
     vi.mocked(apiRequest).mockResolvedValue({
       childId: "11111111-1111-4111-8111-111111111111",
       childName: "Zoe",
+      avatarUrl: null,
       days: [
         {
           date: "2026-04-21",
@@ -58,6 +59,7 @@ describe("WatchStatsScreen", () => {
     vi.mocked(apiRequest).mockResolvedValue({
       childId: "11111111-1111-4111-8111-111111111111",
       childName: "Zoe",
+      avatarUrl: null,
       days: [],
       page: 1,
       pageSize: 10,
@@ -78,6 +80,7 @@ describe("WatchStatsScreen", () => {
       .mockResolvedValueOnce({
         childId: "11111111-1111-4111-8111-111111111111",
         childName: "Zoe",
+        avatarUrl: null,
         days: [],
         page: 1,
         pageSize: 10,
@@ -87,6 +90,7 @@ describe("WatchStatsScreen", () => {
       .mockResolvedValueOnce({
         childId: "11111111-1111-4111-8111-111111111111",
         childName: "Zoe",
+        avatarUrl: null,
         days: [],
         page: 1,
         pageSize: 10,
@@ -96,6 +100,7 @@ describe("WatchStatsScreen", () => {
       .mockResolvedValueOnce({
         childId: "11111111-1111-4111-8111-111111111111",
         childName: "Zoe",
+        avatarUrl: null,
         days: [],
         page: 2,
         pageSize: 10,

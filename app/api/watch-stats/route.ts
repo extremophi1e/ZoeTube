@@ -1,6 +1,6 @@
 import { requireAuthContext } from "@/server/auth/session";
 import { handleRouteError, HttpError, ok } from "@/server/http";
-import { getSelectedChild } from "@/server/services/child-service";
+import { getSelectedChild, mapChild } from "@/server/services/child-service";
 import { getWatchStats } from "@/server/services/watch-stats-service";
 
 export async function GET(request: Request) {
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     return ok({
       childId: child.id,
       childName: child.name,
+      avatarUrl: mapChild(child).avatarUrl,
       ...(await getWatchStats(auth.householdId, child.id, url.searchParams.get("timezone"), page))
     });
   } catch (error) {

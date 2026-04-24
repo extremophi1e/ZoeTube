@@ -209,6 +209,7 @@ export const watchStatsDaySchema = z.object({
 export const watchStatsResponseSchema = z.object({
   childId: z.string().uuid(),
   childName: z.string().min(1),
+  avatarUrl: z.string().min(1).nullable(),
   days: z.array(watchStatsDaySchema),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),

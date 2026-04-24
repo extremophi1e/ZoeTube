@@ -1480,53 +1480,63 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       </div>
 
       <div className="grid min-w-0 gap-6">
-        <div className="pr-20 pt-1 sm:pr-24">
+        <div className="flex items-center gap-4 pr-20 pt-1 sm:pr-24">
+          {selectedChild ? (
+            <ChildAvatar
+              avatarUrl={selectedChild.avatarUrl}
+              className="size-14 shrink-0 sm:size-16"
+              fallbackClassName="text-3xl sm:text-4xl"
+              name={selectedChild.name}
+            />
+          ) : null}
           <h1 className="font-display text-4xl leading-tight text-[var(--color-ink)] sm:text-5xl">{dashboardTitle}</h1>
         </div>
 
-        <div className="panel p-3 sm:p-4">
-          <div className="flex flex-wrap gap-2 pb-1">
-            {children.map((child) => {
-              const isSelected = child.id === selectedChild?.id;
-              return (
-                <div
-                  className={`group relative min-w-[5.75rem] shrink-0 rounded-[1.7rem] px-2 py-3 text-center transition hover:-translate-y-0.5 ${
-                    isSelected
-                      ? "bg-[color:color-mix(in_oklab,var(--color-sun)_12%,white)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.08)]"
-                      : "bg-white/45 text-[var(--color-ink-soft)] hover:bg-white/70 hover:text-[var(--color-ink)]"
-                  }`}
-                  key={child.id}
-                >
-                  <button
-                    aria-label={`Select ${child.name}`}
-                    className="absolute inset-0 rounded-[1.7rem]"
-                    onClick={() => void selectChildAction(child.id)}
-                    type="button"
-                  />
-                  <div className="pointer-events-none relative z-10 flex flex-col items-center gap-2">
-                    <ChildAvatar
-                      avatarUrl={child.avatarUrl}
-                      className={`size-[4.5rem] transition sm:size-20 ${
-                        isSelected
-                          ? "border-[var(--color-sun)] ring-4 ring-[color:color-mix(in_oklab,var(--color-sun)_24%,white)]"
-                          : "border-white/80 group-hover:border-[var(--color-sun)]/60"
-                      }`}
-                      editButtonClassName="pointer-events-auto size-7 sm:size-8"
-                      editMissingAvatarLabel={`Upload avatar for ${child.name}`}
-                      fallbackClassName="text-3xl sm:text-4xl"
-                      isEditMissingAvatarDisabled={busyAction === "avatar"}
-                      name={child.name}
-                      onEditMissingAvatar={() => openAvatarPickerForChild(child.id)}
+        {children.length > 1 ? (
+          <div className="panel p-3 sm:p-4">
+            <div className="flex flex-wrap gap-2 pb-1">
+              {children.map((child) => {
+                const isSelected = child.id === selectedChild?.id;
+                return (
+                  <div
+                    className={`group relative min-w-[5.75rem] shrink-0 rounded-[1.7rem] px-2 py-3 text-center transition hover:-translate-y-0.5 ${
+                      isSelected
+                        ? "bg-[color:color-mix(in_oklab,var(--color-sun)_12%,white)] text-[var(--color-ink)] shadow-[0_12px_24px_rgba(74,41,95,0.08)]"
+                        : "bg-white/45 text-[var(--color-ink-soft)] hover:bg-white/70 hover:text-[var(--color-ink)]"
+                    }`}
+                    key={child.id}
+                  >
+                    <button
+                      aria-label={`Select ${child.name}`}
+                      className="absolute inset-0 rounded-[1.7rem]"
+                      onClick={() => void selectChildAction(child.id)}
+                      type="button"
                     />
-                    <span className={`max-w-full break-words text-xs font-semibold leading-4 ${isSelected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-soft)]"}`}>
-                      {child.name}
-                    </span>
+                    <div className="pointer-events-none relative z-10 flex flex-col items-center gap-2">
+                      <ChildAvatar
+                        avatarUrl={child.avatarUrl}
+                        className={`size-[4.5rem] transition sm:size-20 ${
+                          isSelected
+                            ? "border-[var(--color-sun)] ring-4 ring-[color:color-mix(in_oklab,var(--color-sun)_24%,white)]"
+                            : "border-white/80 group-hover:border-[var(--color-sun)]/60"
+                        }`}
+                        editButtonClassName="pointer-events-auto size-7 sm:size-8"
+                        editMissingAvatarLabel={`Upload avatar for ${child.name}`}
+                        fallbackClassName="text-3xl sm:text-4xl"
+                        isEditMissingAvatarDisabled={busyAction === "avatar"}
+                        name={child.name}
+                        onEditMissingAvatar={() => openAvatarPickerForChild(child.id)}
+                      />
+                      <span className={`max-w-full break-words text-xs font-semibold leading-4 ${isSelected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-soft)]"}`}>
+                        {child.name}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="panel">
           <div className="flex flex-col gap-3">

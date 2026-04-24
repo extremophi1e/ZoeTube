@@ -7,6 +7,7 @@ import { ArrowLeft, LoaderCircle } from "lucide-react";
 
 import { apiRequest } from "@/lib/client-api";
 import type { WatchStatsResponse } from "@/lib/contracts/zoetube";
+import { ChildAvatar } from "@/features/children/child-avatar";
 
 function formatWatchDuration(totalSeconds: number) {
   const hours = Math.floor(totalSeconds / 3600);
@@ -87,9 +88,17 @@ export function WatchStatsScreen() {
         </div>
 
         {stats ? (
-          <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
-            {stats.childName}&apos;s Watch Stats
-          </h1>
+          <div className="mt-4 flex items-center gap-4">
+            <ChildAvatar
+              avatarUrl={stats.avatarUrl}
+              className="size-14 shrink-0 sm:size-16"
+              fallbackClassName="text-3xl sm:text-4xl"
+              name={stats.childName}
+            />
+            <h1 className="font-display text-5xl leading-tight text-[var(--color-ink)]">
+              {stats.childName}&apos;s Watch Stats
+            </h1>
+          </div>
         ) : null}
 
         {error ? (

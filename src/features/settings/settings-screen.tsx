@@ -514,10 +514,17 @@ export function SettingsScreen() {
 
         {!isLoading && settings ? (
           <>
-          
-            <h1 className="mt-4 font-display text-5xl leading-tight text-[var(--color-ink)]">
-              {settings.childName}&apos;s Settings
-            </h1>
+            <div className="mt-4 flex items-center gap-4">
+              <ChildAvatar
+                avatarUrl={settings.avatarUrl}
+                className="size-14 shrink-0 sm:size-16"
+                fallbackClassName="text-3xl sm:text-4xl"
+                name={settings.childName}
+              />
+              <h1 className="font-display text-5xl leading-tight text-[var(--color-ink)]">
+                {settings.childName}&apos;s Settings
+              </h1>
+            </div>
 
             <section className="panel">
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[var(--color-sun-deep)]">Theme</p>
@@ -677,12 +684,8 @@ export function SettingsScreen() {
                   <ChildAvatar
                     avatarUrl={settings.avatarUrl}
                     className="mx-auto size-28 sm:size-32"
-                    editButtonClassName="size-8 sm:size-9"
-                    editMissingAvatarLabel={`Upload avatar for ${settings.childName}`}
                     fallbackClassName="text-5xl"
-                    isEditMissingAvatarDisabled={busyAction === "avatar"}
                     name={settings.childName}
-                    onEditMissingAvatar={() => avatarInputRef.current?.click()}
                   />
                   <input
                     accept={CHILD_AVATAR_SOURCE_MIME_TYPES.join(",")}
