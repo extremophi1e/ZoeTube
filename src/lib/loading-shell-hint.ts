@@ -99,3 +99,12 @@ export function writeLoadingShellHint(hint: LoadingShellHint) {
     // Ignore cookie failures and fall back to the default loading shell.
   }
 }
+
+export function writeLoadingShellThemeHint(theme: ThemePreference) {
+  const current = readLoadingShellHint();
+  writeLoadingShellHint({
+    hasChildSelector: current?.hasChildSelector ?? false,
+    mode: current?.mode ?? "dashboard",
+    theme
+  });
+}

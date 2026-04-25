@@ -5,6 +5,7 @@ import { startTransition } from "react";
 
 import { apiRequest } from "@/lib/client-api";
 import type { BootstrapResponse } from "@/lib/contracts/zoetube";
+import { applyAppTheme } from "@/lib/app-theme";
 import { AuthLoadingSkeleton, DashboardLoadingSkeleton } from "@/features/dashboard/dashboard-skeleton";
 import { DashboardShell } from "@/features/dashboard/dashboard-shell";
 import { LoginForm } from "@/features/auth/login-form";
@@ -67,7 +68,7 @@ export function AppShell({ initialLoadingHint = null }: AppShellProps) {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = bootstrap?.theme ?? loadingHint?.theme ?? "pink";
+    applyAppTheme(bootstrap?.theme ?? loadingHint?.theme ?? "pink");
   }, [bootstrap?.theme, loadingHint?.theme]);
 
   return (

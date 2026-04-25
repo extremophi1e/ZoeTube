@@ -11,8 +11,10 @@ import {
   CHILD_AVATAR_SOURCE_MIME_TYPES,
   isSupportedChildAvatarSourceType
 } from "@/lib/child-avatar";
+import { applyAppTheme } from "@/lib/app-theme";
 import { apiRequest } from "@/lib/client-api";
 import type { Child, SettingsResponse, ThemePreference, TimeLimitEndBehavior } from "@/lib/contracts/zoetube";
+import { writeLoadingShellThemeHint } from "@/lib/loading-shell-hint";
 import { ChildAvatar } from "@/features/children/child-avatar";
 import { ChildAvatarCropDialog } from "@/features/settings/child-avatar-crop-dialog";
 
@@ -134,7 +136,8 @@ export function SettingsScreen() {
       setTimeLimitSoundRepeatSeconds(String(nextSettings.timeLimitSoundRepeatSeconds));
       setEmailDraft(nextSettings.email);
     });
-    document.documentElement.dataset.theme = nextSettings.theme;
+    applyAppTheme(nextSettings.theme);
+    writeLoadingShellThemeHint(nextSettings.theme);
   }, [clearOptimisticAvatarUrl]);
 
   const loadSettings = useCallback(
@@ -203,7 +206,8 @@ export function SettingsScreen() {
     };
 
     setSettings(optimisticSettings);
-    document.documentElement.dataset.theme = theme;
+    applyAppTheme(theme);
+    writeLoadingShellThemeHint(theme);
 
     setBusyAction("theme");
     setError(null);
@@ -218,7 +222,8 @@ export function SettingsScreen() {
       setNotice("Theme updated.");
     } catch (actionError) {
       setSettings(previousSettings);
-      document.documentElement.dataset.theme = previousSettings.theme;
+      applyAppTheme(previousSettings.theme);
+      writeLoadingShellThemeHint(previousSettings.theme);
       setError(actionError instanceof Error ? actionError.message : "Unable to save settings.");
     } finally {
       setBusyAction(null);

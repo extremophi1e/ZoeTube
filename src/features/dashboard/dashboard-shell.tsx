@@ -26,6 +26,7 @@ import {
   writePendingOptimisticPlayback
 } from "@/lib/optimistic-playback";
 import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
+import { applyAppTheme } from "@/lib/app-theme";
 import { writeLoadingShellHint } from "@/lib/loading-shell-hint";
 import { formatDuration } from "@/lib/utils";
 import { ChildAvatar } from "@/features/children/child-avatar";
@@ -479,7 +480,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     });
 
     if (nextChild) {
-      document.documentElement.dataset.theme = nextChild.theme;
+      applyAppTheme(nextChild.theme);
     }
 
     try {
@@ -494,7 +495,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       });
       const previousChild = children.find((child) => child.id === previousChildId);
       if (previousChild) {
-        document.documentElement.dataset.theme = previousChild.theme;
+        applyAppTheme(previousChild.theme);
       }
     }
   }
@@ -1262,7 +1263,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setRenameDraft("");
 
     if (nextChild) {
-      document.documentElement.dataset.theme = nextChild.theme;
+      applyAppTheme(nextChild.theme);
     }
 
     try {
@@ -1279,7 +1280,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
         ?? null;
 
       if (previousChild) {
-        document.documentElement.dataset.theme = previousChild.theme;
+        applyAppTheme(previousChild.theme);
       }
 
       setError(actionError instanceof Error ? actionError.message : "Unable to switch into Child Mode.");
@@ -1298,7 +1299,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     setChildModeChildId(null);
 
     if (nextParentChild) {
-      document.documentElement.dataset.theme = nextParentChild.theme;
+      applyAppTheme(nextParentChild.theme);
     }
 
     try {
@@ -1307,7 +1308,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     } catch (actionError) {
       setAppMode(previousAppMode);
       setChildModeChildId(previousChildModeChildId);
-      document.documentElement.dataset.theme = previousTheme;
+      applyAppTheme(previousTheme);
       setError(actionError instanceof Error ? actionError.message : "Unable to return to Parent Mode.");
     }
   }

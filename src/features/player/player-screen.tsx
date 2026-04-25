@@ -25,6 +25,7 @@ import {
   unlockOrientation
 } from "@/lib/fullscreen";
 import { playGoodbyeSound, stopGoodbyeSound } from "@/lib/client-sound";
+import { applyAppTheme } from "@/lib/app-theme";
 import { isTimeLimitExpired } from "@/lib/time-limit";
 import { timeLimitBehaviorPlaysSound, timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { wrapIndex } from "@/lib/utils";
@@ -174,7 +175,7 @@ export function PlayerScreen() {
   }, [loadBootstrap]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = bootstrap?.theme ?? "pink";
+    applyAppTheme(bootstrap?.theme ?? "pink");
   }, [bootstrap?.theme]);
 
   useEffect(() => {
