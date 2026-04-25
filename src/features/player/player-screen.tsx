@@ -271,7 +271,16 @@ export function PlayerScreen() {
   }, [fullscreenSupported, isStandalone]);
 
   useEffect(() => {
-    if (!fullscreenSupported || !orientationLockSupported || isStandalone) {
+    if (!orientationLockSupported) {
+      return;
+    }
+
+    if (isStandalone) {
+      void lockLandscapeOrientation().catch(() => undefined);
+      return;
+    }
+
+    if (!fullscreenSupported) {
       return;
     }
 
@@ -285,13 +294,13 @@ export function PlayerScreen() {
 
   useEffect(() => {
     return () => {
-      if (!orientationLockSupported || isStandalone) {
+      if (!orientationLockSupported) {
         return;
       }
 
       unlockOrientation();
     };
-  }, [isStandalone, orientationLockSupported]);
+  }, [orientationLockSupported]);
 
   useEffect(() => {
     setRemainingTimeLimitSeconds(playback?.remainingTimeLimitSeconds ?? null);
@@ -590,7 +599,7 @@ export function PlayerScreen() {
   async function exitPlayback() {
     try {
       stopWatchTelemetry(true);
-      if (orientationLockSupported && !isStandalone) {
+      if (orientationLockSupported) {
         unlockOrientation();
       }
       await apiRequest("/api/playback/exit", { method: "POST" });
