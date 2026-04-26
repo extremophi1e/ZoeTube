@@ -5,8 +5,17 @@ const THEME_COLORS: Record<ThemePreference, string> = {
   pink: "#ff73b8"
 };
 
+const THEME_SHELL_COLORS: Record<ThemePreference, string> = {
+  blue: "#f3fbff",
+  pink: "#fff5fb"
+};
+
 export function getAppThemeColor(theme: ThemePreference) {
   return THEME_COLORS[theme];
+}
+
+export function getAppThemeShellColor(theme: ThemePreference) {
+  return THEME_SHELL_COLORS[theme];
 }
 
 export function applyAppTheme(theme: ThemePreference) {

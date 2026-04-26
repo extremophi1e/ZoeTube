@@ -26,6 +26,7 @@ import {
 } from "@/lib/fullscreen";
 import { playGoodbyeSound, stopGoodbyeSound } from "@/lib/client-sound";
 import { applyAppTheme } from "@/lib/app-theme";
+import { readLoadingShellHint } from "@/lib/loading-shell-hint";
 import { isTimeLimitExpired } from "@/lib/time-limit";
 import { timeLimitBehaviorPlaysSound, timeLimitBehaviorShowsScreen } from "@/lib/time-limit-end-behavior";
 import { wrapIndex } from "@/lib/utils";
@@ -59,7 +60,7 @@ function buildBootstrapFromOptimisticPlayback(playback: NonNullable<BootstrapRes
       expiresAt: null,
       unlocked: false
     },
-    theme: "pink",
+    theme: readLoadingShellHint()?.theme ?? "pink",
     timeLimitEndBehavior: "screen",
     timeLimitSoundRepeatSeconds: 0,
     playback

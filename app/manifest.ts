@@ -1,14 +1,35 @@
 import type { MetadataRoute } from "next";
+import { cookies } from "next/headers";
 
-export default function manifest(): MetadataRoute.Manifest {
+import { getAppThemeColor, getAppThemeShellColor } from "@/lib/app-theme";
+import { readLoadingShellHintFromCookie } from "@/lib/loading-shell-hint";
+
+export const dynamic = "force-dynamic";
+
+async function readSavedTheme() {
+  const cookieStore = await cookies();
+  const loadingHint = readLoadingShellHintFromCookie(
+    cookieStore
+      .getAll()
+      .map((cookie) => `${cookie.name}=${cookie.value}`)
+      .join("; ")
+  );
+
+  return loadingHint?.theme ?? "pink";
+}
+
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const theme = await readSavedTheme();
+
   return {
     name: "ZoeTube",
     short_name: "ZoeTube",
     description: "Parent-controlled YouTube playlists for kids.",
     start_url: "/",
     display: "standalone",
-    background_color: "#fff5fb",
-    theme_color: "#ff73b8",
+    orientation: "any",
+    background_color: getAppThemeShellColor(theme),
+    theme_color: getAppThemeColor(theme),
     icons: [
       {
         src: "/icon?size=192",

@@ -25,7 +25,7 @@ import {
   writeFailedOptimisticPlayback,
   writePendingOptimisticPlayback
 } from "@/lib/optimistic-playback";
-import { isStandaloneDisplayMode, requestAppFullscreen } from "@/lib/fullscreen";
+import { isStandaloneDisplayMode, lockLandscapeOrientation, requestAppFullscreen, unlockOrientation } from "@/lib/fullscreen";
 import { applyAppTheme } from "@/lib/app-theme";
 import { writeLoadingShellHint } from "@/lib/loading-shell-hint";
 import { formatDuration } from "@/lib/utils";
@@ -1156,12 +1156,20 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
       return;
     }
 
+    const shouldLockStandaloneLandscape = isStandaloneDisplayMode();
+    if (shouldLockStandaloneLandscape) {
+      void lockLandscapeOrientation().catch(() => undefined);
+    }
+
     let playbackSettings = playlistStartSettings;
     if (!isChildMode && selectedChild?.id && (!playbackSettings || playbackSettings.childId !== selectedChild.id)) {
       try {
         playbackSettings = await loadChildSettings(selectedChild.id);
         setPlaylistStartSettings(playbackSettings);
       } catch (settingsError) {
+        if (shouldLockStandaloneLandscape) {
+          unlockOrientation();
+        }
         setError(settingsError instanceof Error ? settingsError.message : "Unable to load daily watch settings.");
         return;
       }
@@ -1188,7 +1196,7 @@ export function DashboardShell({ bootstrap, onBootstrapUpdate, onRefresh }: Dash
     if (shouldPlayTimeLimitSound(playbackSettings?.timeLimitEndBehavior ?? bootstrap.timeLimitEndBehavior)) {
       void primeGoodbyeSound();
     }
-    if (!isStandaloneDisplayMode()) {
+    if (!shouldLockStandaloneLandscape) {
       writePendingChildFullscreenRequest();
       void requestAppFullscreen().catch(() => undefined);
     }
