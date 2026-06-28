@@ -1,134 +1,177 @@
 # ZoeTube
 
-ZoeTube is a mobile-first Next.js web app that gives a parent a controlled YouTube playlist shell for a child. The parent logs in, unlocks protected actions with a separate 4-digit passcode, curates approved videos, and launches child mode from a selected playlist. The child can only browse within that playlist.
+**A parent-curated, safe YouTube experience for kids.**
 
-## Stack
+ZoeTube is a self-hostable, mobile-first web app that turns YouTube into a walled garden you control. A parent signs in, approves specific videos, and hands the device to a child knowing they can only watch what was explicitly allowed — no recommendations, no autoplay rabbit holes, no search into the wider internet.
 
-- Next.js 16.2
-- React 19
-- Tailwind CSS 4
-- TypeScript 6
-- PostgreSQL 17
-- Drizzle ORM
-- OpenAI SDK
-- YouTube Data API + YouTube IFrame Player API
+> ⚠️ ZoeTube constrains browsing **inside the app**, not the whole device. On an unrestricted device a child can still leave ZoeTube and open the real YouTube. Pair it with your OS/device parental controls for a complete setup.
 
-## Environment
+---
 
-Copy `.env.example` to `.env.local` and set:
+## Table of Contents
 
-- `DATABASE_URL`
-  or `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
-- `YOUTUBE_API_KEY`
-- `OPENAI_API_KEY` if you still want it available for future experiments
-- `OPENAI_MODEL` if you do not want the default
+- [Why ZoeTube](#why-zoetube)
+- [Features](#features)
+- [How It Works](#how-it-works)
+- [Tech Stack](#tech-stack)
+- [Quick Start (Local)](#quick-start-local)
+- [Run with Docker](#run-with-docker)
+- [Configuration](#configuration)
+- [Deployment](#deployment)
+- [Development](#development)
+- [Security & Privacy](#security--privacy)
+- [Limitations](#limitations)
+- [License](#license)
 
-## Getting Started
+---
 
-1. Install dependencies: `npm install`
-2. Generate or update SQL migrations if needed: `npm run db:generate`
-3. Push the schema to Postgres: `npm run db:push`
-4. Start the app: `npm run dev`
-5. Open `http://localhost:3000`
+## Why ZoeTube
 
-## Docker Dev Workflow
+Mainstream "kids" video apps still optimize for watch time: endless autoplay, an algorithm that surfaces whatever keeps a child glued to the screen, and a search box that opens the whole internet. ZoeTube takes the opposite approach — **nothing plays unless a parent approved it first.** You build the library; your child plays inside it.
 
-Use this if you want Docker to replace your local Postgres and local `npm run dev` process.
+## Features
 
-1. Copy `.env.docker.example` to `.env.docker`.
-2. Add your `YOUTUBE_API_KEY` in `.env.docker`.
-3. Start the dev stack: `npm run docker:dev:build`
-4. Open `http://localhost:3000`
+- 👨‍👩‍👧 **Multiple children** — separate profiles, each with their own avatar, theme, playlists, and limits.
+- ✅ **Parent-approved playlists** — curate exactly which videos a child can watch. Add videos manually, in bulk, or reorder them freely.
+- 🤖 **AI-assisted discovery** — describe what you're looking for and ZoeTube uses the YouTube Data API plus an LLM to surface candidate videos for you to approve. You always have the final say.
+- 🔒 **Locked child mode** — launch a playlist and the app enters a constrained player. Exiting requires a separate **4-digit passcode**, so the device stays safe even in little hands.
+- ⏱️ **Daily watch-time limits** — set a per-child daily cap with a configurable end-of-time behavior (e.g. a gentle repeating sound).
+- 📊 **Watch statistics** — see what was actually watched and for how long, with thumbnail previews.
+- 🎬 **Kid-friendly player** — next/previous, play/pause, seek, volume, and swipe-up playlist browsing. Playback starts on a random approved video, advances sequentially, and loops.
+- 📱 **Installable PWA** — add it to a phone or tablet home screen for an app-like, full-screen, landscape-locked experience.
 
-What this gives you:
+## How It Works
 
-- Postgres runs in Docker.
-- Next.js runs in Docker in development mode.
-- Your source files are synced into the app container with Docker Compose watch instead of a raw bind mount.
-- Hot reload works when you edit files on the host machine.
-- The app container waits for Postgres, runs `npm run db:push`, and then starts `next dev --turbopack`.
-- `npm run docker:dev` and `npm run docker:dev:build` both run Compose in watch mode, so file syncing stays active while the dev stack is running.
+1. **First run** creates a single household, the parent account, and a 4-digit passcode.
+2. **The parent logs in** with email + password and lands on the dashboard.
+3. **The parent curates** one or more playlists per child — adding videos manually or via AI-assisted search.
+4. **Child mode launches** from a chosen playlist into the locked player.
+5. **Exiting child mode** requires the 4-digit passcode — the only gate the child can't pass.
 
-Useful commands:
+## Tech Stack
 
-- Start existing dev containers: `npm run docker:dev`
-- Rebuild and start dev containers: `npm run docker:dev:build`
-- Stop dev containers: `npm run docker:dev:down`
-- Stop and delete dev volumes: `npm run docker:dev:reset`
-- Tail logs: `npm run docker:dev:logs`
-- Open a shell in the app container: `npm run docker:dev:shell`
-- Show running containers: `npm run docker:dev:ps`
+| Layer | Technology |
+| --- | --- |
+| Framework | Next.js (App Router) + React 19 |
+| Styling | Tailwind CSS 4 |
+| Language | TypeScript |
+| Database | PostgreSQL 17 |
+| ORM / migrations | Drizzle ORM + drizzle-kit |
+| Auth | Email/password with Argon2 hashing (`@node-rs/argon2`) |
+| Video | YouTube Data API + YouTube IFrame Player API |
+| AI search | OpenAI SDK |
+| Testing | Vitest, Testing Library, Playwright |
 
-Notes:
+## Quick Start (Local)
 
-- The Docker dev database is not published to the host, so it will not conflict with your native Postgres service on port `5432`.
-- The app is still published on `http://localhost:3000`, so stop any local Next.js process already using that port.
-- If you change `package.json` or `package-lock.json`, Docker Compose watch will rebuild the app image automatically.
+**Prerequisites:** Node.js, npm, and a running PostgreSQL 17 instance.
 
-## Docker Production-Style Stack
+```bash
+# 1. Install dependencies
+npm install
 
-1. Copy `.env.docker.example` to `.env.docker`.
-2. Add your `YOUTUBE_API_KEY` in `.env.docker`.
-3. Start the stack: `npm run docker:prod:build`
-4. Open `http://localhost:3000`
+# 2. Configure environment
+cp .env.example .env.local
+# then edit .env.local — at minimum set DATABASE_URL (or the POSTGRES_* vars) and YOUTUBE_API_KEY
 
-Notes:
+# 3. Apply the database schema
+npm run db:push
 
-- The Compose stack starts both ZoeTube and Postgres 17.
-- The app container waits for Postgres, runs `npm run db:push`, and then starts Next.js.
-- The database is persisted in the `postgres-data` Docker volume.
-- To stop the stack, use `npm run docker:prod:down`.
-- To stop and delete the Postgres volume too, use `npm run docker:prod:reset`.
+# 4. Start the dev server
+npm run dev
+```
 
-## VSCode Debugging
+Open **http://localhost:3000** and follow the first-run setup to create your household, parent account, and passcode.
 
-1. Open the project folder in VSCode.
-2. Make sure `.env.local` exists and your local Postgres instance is running.
-3. If this is a fresh checkout, run `npm install`.
-4. If the schema is not in Postgres yet, run `npm run db:push`.
-5. Open the Run and Debug panel in VSCode.
-6. Choose `ZoeTube: debug full stack` and press `F5`.
-7. If you already have `npm run dev` running in another terminal, stop it first so VSCode can start the debug session cleanly.
+## Run with Docker
 
-Useful launch options:
+Docker Compose can run both PostgreSQL and the app for you — no local Postgres needed.
 
-- `ZoeTube: debug full stack` runs `npm run dev -- --inspect` in a debug terminal and opens a debuggable browser session automatically.
-- `ZoeTube: debug server only` runs `npm run dev -- --inspect` in a debug terminal and opens the app without attaching the browser debugger.
-- `ZoeTube: attach browser to localhost:3000` attaches Chrome to an already-running local server.
+```bash
+# 1. Configure environment
+cp .env.docker.example .env.docker
+# then edit .env.docker — set YOUTUBE_API_KEY and change POSTGRES_PASSWORD
 
-Breakpoint tips:
+# 2a. Development (hot reload via Compose watch)
+npm run docker:dev:build
 
-- For API routes, server services, auth/session code, and other backend logic, use `ZoeTube: debug full stack` or `ZoeTube: debug server only`.
-- For React components, use `ZoeTube: debug full stack` or launch the browser config after the dev server is already running.
-- A client-side breakpoint can stay unbound until the page that loads that file is actually open in the browser.
+# 2b. Or a production-style stack
+npm run docker:prod:build
+```
 
-## Core Flows
+Open **http://localhost:3000**. The app container waits for Postgres, applies the schema, and then starts.
 
-- First run creates the single household, parent account, and 4-digit passcode.
-- Parent login uses email/password.
-- The parent dashboard is always directly usable after login.
-- The 4-digit passcode is only required when exiting child mode.
-- Playlist launch starts on a random approved video, advances sequentially, and loops.
-- Child mode supports next, previous, play/pause, seek, volume, and swipe-up playlist browsing.
+Handy dev commands:
 
-## Verification
+| Command | Action |
+| --- | --- |
+| `npm run docker:dev` | Start existing dev containers |
+| `npm run docker:dev:build` | Rebuild and start dev containers |
+| `npm run docker:dev:down` | Stop dev containers |
+| `npm run docker:dev:reset` | Stop and delete dev volumes |
+| `npm run docker:dev:logs` | Tail logs |
+| `npm run docker:dev:shell` | Open a shell in the app container |
 
-- Type-check: `npx tsc --noEmit`
-- Unit/component tests: `npm test`
-- Production build: `npm run build`
+> The Docker dev database is **not** published to the host, so it won't collide with a native Postgres on port `5432`. The app is still served on `http://localhost:3000`, so stop any other process using that port first.
 
-## Render
+## Configuration
 
-If you deploy ZoeTube to Render, the web service must have Postgres connection details available at runtime.
+Copy `.env.example` to `.env.local` (or `.env.docker.example` to `.env.docker` for Docker) and set:
 
-You can configure either:
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | ✅ * | — | Full Postgres connection string. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DATABASE` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | ✅ * | — | Alternative to `DATABASE_URL` — set these individually instead. |
+| `YOUTUBE_API_KEY` | ✅ | — | YouTube Data API v3 key, used for search and video metadata. |
+| `OPENAI_API_KEY` | optional | — | Enables AI-assisted video discovery. |
+| `OPENAI_MODEL` | optional | `gpt-5-nano` | Model used for AI search. |
+| `SESSION_TTL_DAYS` | optional | `30` | Parent login session lifetime. |
+| `PASSCODE_SESSION_MINUTES` | optional | `15` | How long a passcode unlock stays valid. |
 
-- `DATABASE_URL`
-- or the separate variables `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USER`, `POSTGRES_PASSWORD`
+\* Provide **either** `DATABASE_URL` **or** the separate `POSTGRES_*` variables.
 
-Render Free supports managed Postgres, so the simplest setup is to use the Postgres `DATABASE_URL` that Render provides for that database.
+> 🔐 The example files ship with a placeholder Postgres password (`zoetube_write_password`). **Change it** before any non-local deployment.
 
-## Notes
+## Deployment
 
-- The app constrains browsing inside ZoeTube, not the whole device. If the device itself is unrestricted, a child can still leave the app and open normal YouTube elsewhere.
-- PWA support is included for installable web-app behavior, but offline YouTube playback is intentionally not supported.
+ZoeTube runs anywhere that can host a Next.js app plus PostgreSQL.
+
+**Render** (or similar): the web service needs Postgres connection details at runtime — set either `DATABASE_URL` or the separate `POSTGRES_*` variables. Render's managed Postgres provides a `DATABASE_URL` you can use directly. The schema is applied on startup via `npm run db:push`.
+
+## Development
+
+```bash
+npm run dev          # Start the dev server
+npm test             # Unit + component tests (Vitest)
+npm run e2e          # End-to-end tests (Playwright)
+npm run lint         # ESLint
+npx tsc --noEmit     # Type-check
+npm run build        # Production build
+```
+
+**Database tooling:**
+
+```bash
+npm run db:generate  # Generate SQL migrations from the Drizzle schema
+npm run db:push      # Apply the schema to Postgres
+npm run db:studio    # Open Drizzle Studio
+```
+
+**VS Code:** launch configs are included (`ZoeTube: debug full stack`, `debug server only`, and `attach browser to localhost:3000`). Make sure `.env.local` exists and Postgres is running, then start a config from the Run and Debug panel.
+
+## Security & Privacy
+
+- **Passwords are hashed** with Argon2; passcodes gate exit from child mode.
+- **Self-hosted by design** — your data lives in your own PostgreSQL database. ZoeTube doesn't phone home.
+- **Bring your own keys** — YouTube and OpenAI API keys are read from environment variables and are never committed to the repo. Configure them locally or in your host's secret manager.
+- **Never commit `.env*` files** with real credentials — they're already gitignored.
+
+## Limitations
+
+- ZoeTube restricts browsing **within the app**, not across the device. Combine it with OS-level parental controls for full coverage.
+- PWA support is for installable, app-like behavior — **offline YouTube playback is intentionally not supported.**
+- Designed around a single household per deployment.
+
+## License
+
+Released under the [MIT License](LICENSE).
